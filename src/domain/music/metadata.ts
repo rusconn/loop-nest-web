@@ -1,12 +1,13 @@
 import { parseBuffer, type IAudioMetadata } from "music-metadata";
 import type { Tagged } from "type-fest";
 
+import { isOptionalString, isRecord } from "../../lib/type-guard";
 import {
   isNonNegativeFiniteNumber,
-  isOptionalString,
   isPositiveFiniteNumber,
-  isRecord,
-} from "../../lib/type-guard";
+  type NonNegativeFiniteNumber,
+  type PositiveFiniteNumber,
+} from "../_shared/number";
 
 type Raw = {
   version: number;
@@ -16,11 +17,11 @@ type Raw = {
     album?: string;
   };
   format: {
-    duration: number;
+    duration: PositiveFiniteNumber;
   };
   loopInfo?: {
-    start: number;
-    end: number;
+    start: NonNegativeFiniteNumber;
+    end: PositiveFiniteNumber;
   };
 };
 
@@ -156,7 +157,10 @@ function parseFormat(value: unknown): Raw["format"] | undefined {
   };
 }
 
-function parseLoopInfo(value: unknown, duration: number): Raw["loopInfo"] | undefined {
+function parseLoopInfo(
+  value: unknown,
+  duration: PositiveFiniteNumber,
+): Raw["loopInfo"] | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -177,7 +181,7 @@ type ParseLoopInfoResult =
 function parseFileLoopInfo(
   sampleRate: number | undefined,
   vorbis: IAudioMetadata["native"]["vorbis"],
-  duration: number,
+  duration: PositiveFiniteNumber,
 ): ParseLoopInfoResult {
   if (!isPositiveFiniteNumber(sampleRate) || !vorbis) {
     return { kind: "ok" };
@@ -210,7 +214,11 @@ type CreateLoopInfoResult =
   | { kind: "ok"; loopInfo: NonNullable<Raw["loopInfo"]> } //
   | { kind: "err"; message: string };
 
-function createLoopInfo(start: number, end: number, duration: number): CreateLoopInfoResult {
+function createLoopInfo(
+  start: number,
+  end: number,
+  duration: PositiveFiniteNumber,
+): CreateLoopInfoResult {
   if (!isNonNegativeFiniteNumber(start)) {
     return { kind: "err", message: `invalid loop start: ${start}` };
   }
@@ -232,6 +240,9 @@ function parseTagAsNumber(tags: IAudioMetadata["native"]["any"], tagId: string) 
   return tag && Number(tag.value);
 }
 
-function isInsideRound(second: number, duration: number) {
+function isInsideRound(
+  second: NonNegativeFiniteNumber,
+  duration: PositiveFiniteNumber,
+): second is PositiveFiniteNumber {
   return 0 < second && second <= duration;
 }

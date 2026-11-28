@@ -1,11 +1,16 @@
 import type { Tagged } from "type-fest";
 
 import { clamp } from "../../lib/math";
-import { isFiniteNumber, isRecord } from "../../lib/type-guard";
+import { isRecord } from "../../lib/type-guard";
+import {
+  isFiniteNumber,
+  type NonNegativeFiniteNumber,
+  type PositiveFiniteNumber,
+} from "../_shared/number";
 
 type Raw = {
-  volume: number;
-  tempo: number;
+  volume: NonNegativeFiniteNumber;
+  tempo: PositiveFiniteNumber;
 };
 
 export type Settings = Tagged<Raw, "MusicSettings">;
@@ -45,7 +50,10 @@ export const Settings = {
     if (!isFiniteNumber(volume)) {
       return settings;
     }
-    return { ...settings, volume: clamp(volume, VOLUME_MIN, VOLUME_MAX) };
+    return {
+      ...settings,
+      volume: clamp(volume, VOLUME_MIN, VOLUME_MAX) as NonNegativeFiniteNumber,
+    };
   },
 
   changeVolume(settings: Settings, delta: number): Settings {
@@ -56,7 +64,10 @@ export const Settings = {
     if (!isFiniteNumber(tempo)) {
       return settings;
     }
-    return { ...settings, tempo: clamp(tempo, TEMPO_MIN, TEMPO_MAX) };
+    return {
+      ...settings,
+      tempo: clamp(tempo, TEMPO_MIN, TEMPO_MAX) as PositiveFiniteNumber,
+    };
   },
 
   changeTempo(settings: Settings, delta: number): Settings {
