@@ -12,7 +12,6 @@ type Raw = {
   };
   format: {
     duration: number;
-    sampleRate?: number;
   };
   loopInfo?: {
     start: number;
@@ -114,7 +113,6 @@ export const Metadata = {
         },
         format: {
           duration,
-          sampleRate: format.sampleRate,
         },
         loopInfo: result.loopInfo,
       } as Metadata,
@@ -147,13 +145,9 @@ function parseFormat(value: unknown): Raw["format"] | undefined {
   if (!isPositiveFiniteNumber(value.duration)) {
     return undefined;
   }
-  if (value.sampleRate !== undefined && !isPositiveFiniteNumber(value.sampleRate)) {
-    return undefined;
-  }
 
   return {
     duration: value.duration,
-    sampleRate: value.sampleRate,
   };
 }
 
