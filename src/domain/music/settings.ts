@@ -1,6 +1,7 @@
 import type { Tagged } from "type-fest";
 
 import { clamp } from "../../lib/math";
+import { isFiniteNumber, isRecord } from "../../lib/type-guard";
 
 type Raw = {
   volume: number;
@@ -27,13 +28,10 @@ export const Settings = {
       return undefined;
     }
 
-    if (typeof parsed !== "object" || parsed == null) {
+    if (!isRecord(parsed)) {
       return undefined;
     }
-    if (!("volume" in parsed) || typeof parsed.volume !== "number") {
-      return undefined;
-    }
-    if (!("tempo" in parsed) || typeof parsed.tempo !== "number") {
+    if (!isFiniteNumber(parsed.volume) || !isFiniteNumber(parsed.tempo)) {
       return undefined;
     }
 
@@ -44,6 +42,9 @@ export const Settings = {
   },
 
   withVolume(settings: Settings, volume: number): Settings {
+    if (!isFiniteNumber(volume)) {
+      return settings;
+    }
     return { ...settings, volume: clamp(volume, VOLUME_MIN, VOLUME_MAX) };
   },
 
@@ -52,6 +53,9 @@ export const Settings = {
   },
 
   withTempo(settings: Settings, tempo: number): Settings {
+    if (!isFiniteNumber(tempo)) {
+      return settings;
+    }
     return { ...settings, tempo: clamp(tempo, TEMPO_MIN, TEMPO_MAX) };
   },
 

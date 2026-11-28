@@ -1,7 +1,12 @@
 import { parseBuffer, type IAudioMetadata } from "music-metadata";
 import type { Tagged } from "type-fest";
 
-import { isOptionalString, isPositiveFiniteNumber, isRecord } from "../../lib/type-guard";
+import {
+  isNonNegativeFiniteNumber,
+  isOptionalString,
+  isPositiveFiniteNumber,
+  isRecord,
+} from "../../lib/type-guard";
 
 type Raw = {
   version: number;
@@ -91,7 +96,7 @@ export const Metadata = {
     }
 
     const { duration } = rawMetadata.format;
-    if (duration == null) {
+    if (!isPositiveFiniteNumber(duration)) {
       return { kind: "no-duration" };
     }
 
@@ -174,7 +179,7 @@ function parseFileLoopInfo(
   vorbis: IAudioMetadata["native"]["vorbis"],
   duration: number,
 ): ParseLoopInfoResult {
-  if (!sampleRate || !vorbis) {
+  if (!isPositiveFiniteNumber(sampleRate) || !vorbis) {
     return { kind: "ok" };
   }
 
@@ -193,7 +198,7 @@ function parseFileLoopInfo(
     return { kind: "err", message: "LOOPSTART present but neither LOOPLENGTH nor LOOPEND given" };
   }
 
-  if (loopLength != null && !isValidLoopPoint(loopLength)) {
+  if (loopLength != null && !isNonNegativeFiniteNumber(loopLength)) {
     return { kind: "err", message: `invalid LOOPLENGTH: ${loopLength}` };
   }
 
@@ -206,10 +211,10 @@ type CreateLoopInfoResult =
   | { kind: "err"; message: string };
 
 function createLoopInfo(start: number, end: number, duration: number): CreateLoopInfoResult {
-  if (!isValidLoopPoint(start)) {
+  if (!isNonNegativeFiniteNumber(start)) {
     return { kind: "err", message: `invalid loop start: ${start}` };
   }
-  if (!isValidLoopPoint(end)) {
+  if (!isNonNegativeFiniteNumber(end)) {
     return { kind: "err", message: `invalid loop end: ${end}` };
   }
   if (start > end) {
@@ -225,10 +230,6 @@ function createLoopInfo(start: number, end: number, duration: number): CreateLoo
 function parseTagAsNumber(tags: IAudioMetadata["native"]["any"], tagId: string) {
   const tag = tags.find((tag) => tag.id === tagId);
   return tag && Number(tag.value);
-}
-
-function isValidLoopPoint(value: number) {
-  return Number.isFinite(value) && 0 <= value;
 }
 
 function isInsideRound(second: number, duration: number) {

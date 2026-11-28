@@ -302,6 +302,7 @@ export class MusicPlayerElement extends HTMLElement {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
     const duration = this.#loadedMusic.metadata.format.duration;
     const position = PlaybackPosition.clamp(sec, duration);
+    if (position == null) return;
     await this.#seek(position);
   }
 
@@ -310,6 +311,7 @@ export class MusicPlayerElement extends HTMLElement {
     const currentTime = this.#audioPlayer.currentTime ?? 0;
     const duration = this.#loadedMusic.metadata.format.duration;
     const position = PlaybackPosition.shift(currentTime, delta, duration);
+    if (position == null) return;
     await this.#seek(position);
   }
 
