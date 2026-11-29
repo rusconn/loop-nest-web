@@ -1,6 +1,5 @@
 import { Music } from "../domain/music";
 import type { MusicHandle } from "../domain/music-handle";
-import { PlaybackPosition } from "../domain/playback-position";
 import { AudioPlayer, type LoadResult } from "../lib/audio-player";
 import { MusicSettingsStorage } from "../storage/music/settings";
 import {
@@ -300,23 +299,16 @@ export class MusicPlayerElement extends HTMLElement {
 
   async seekTo(sec: number) {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
-    const duration = this.#loadedMusic.metadata.format.duration;
-    const position = PlaybackPosition.clamp(sec, duration);
-    if (position == null) return;
-    await this.#seek(position);
+    await this.#seek(() => this.#audioPlayer.seekTo(sec));
   }
 
   async seekBy(delta: number) {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
-    const currentTime = this.#audioPlayer.currentTime ?? 0;
-    const duration = this.#loadedMusic.metadata.format.duration;
-    const position = PlaybackPosition.shift(currentTime, delta, duration);
-    if (position == null) return;
-    await this.#seek(position);
+    await this.#seek(() => this.#audioPlayer.seekBy(delta));
   }
 
-  async #seek(position: PlaybackPosition) {
-    const result = await this.#audioPlayer.seekTo(position);
+  async #seek(perform: () => ReturnType<AudioPlayer["seekTo"]>) {
+    const result = await perform();
     switch (result.type) {
       case "success":
         this.#playControl.time = this.#audioPlayer.currentTime ?? 0;

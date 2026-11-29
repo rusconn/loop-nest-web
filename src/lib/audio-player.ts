@@ -1,4 +1,5 @@
 import { clamp } from "./math";
+import { isFiniteNumber, isNonNegativeFiniteNumber } from "./type-guard";
 import { dispatchTypedEvent } from "../utils/event";
 
 export type AudioPlayerEventMap = {
@@ -36,7 +37,7 @@ type TogglePlayingResult =
   | { type: "success"; current: "playing" | "paused" } //
   | { type: "unsupported" };
 
-type SeekToResult =
+type SeekResult =
   | { type: "success" } //
   | { type: "unsupported" };
 
@@ -286,35 +287,47 @@ export class AudioPlayer extends EventTarget {
     }
   }
 
-  async seekTo(sec: number): Promise<SeekToResult> {
+  async seekTo(sec: number): Promise<SeekResult> {
+    if (!isNonNegativeFiniteNumber(sec)) {
+      throw new RangeError(`sec must be a non-negative finite number: ${sec}`);
+    }
+
     switch (this.#state) {
       case "loaded":
       case "playing":
       case "paused":
-        return await this.#seekTo(sec);
+        return await this.#seekTo(Math.min(sec, this.#audioDuration));
       default:
         return { type: "unsupported" };
     }
   }
 
-  async #seekTo(sec: number): Promise<SeekToResult> {
+  async seekBy(delta: number): Promise<SeekResult> {
+    if (!isFiniteNumber(delta)) {
+      throw new RangeError(`delta must be a finite number: ${delta}`);
+    }
+
+    switch (this.#state) {
+      case "loaded":
+      case "playing":
+      case "paused": {
+        const offset = clamp((this.currentTime ?? 0) + delta, 0, this.#audioDuration);
+        return await this.#seekTo(offset);
+      }
+      default:
+        return { type: "unsupported" };
+    }
+  }
+
+  async #seekTo(offset: number): Promise<SeekResult> {
     if (!this.#context) {
       return { type: "unsupported" };
     }
 
-    const offset = clamp(sec, 0, this.#audioDuration);
     await this.#recreateSourceNode({ type: "seek", offset });
     this.#accElapsedTime = offset;
     this.#intervalStartTime = this.#context.currentTime;
     return { type: "success" };
-  }
-
-  async seekBackward(secs: number): Promise<SeekToResult> {
-    return await this.seekTo((this.currentTime ?? 0) - secs);
-  }
-
-  async seekForward(secs: number): Promise<SeekToResult> {
-    return await this.seekTo((this.currentTime ?? 0) + secs);
   }
 
   async #recreateSourceNode(args: RecreateSourceNodeArgs): Promise<AudioBufferSourceNode> {
