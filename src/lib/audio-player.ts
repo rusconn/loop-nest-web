@@ -53,6 +53,8 @@ export class AudioPlayer extends EventTarget {
   #gainNode: GainNode | undefined;
   #muteNode: GainNode | undefined;
 
+  #muted = false;
+
   #audioDuration = 0;
   #accElapsedTime = 0;
   #intervalStartTime = 0;
@@ -122,6 +124,7 @@ export class AudioPlayer extends EventTarget {
       case "loaded":
       case "playing":
       case "paused":
+        this.#muted = muted;
         this.#muteNode.gain.value = Number(!muted);
         break;
       default:
@@ -410,9 +413,18 @@ export class AudioPlayer extends EventTarget {
       return { type: "unsupported" };
     }
 
-    this.#muteNode.gain.value ^= 1;
-    const current = this.#muteNode.gain.value === 0 ? "muted" : "unmuted";
-    return { type: "success", current };
+    switch (this.#state) {
+      case "loaded":
+      case "playing":
+      case "paused":
+        this.muted = !this.#muted;
+        return {
+          type: "success",
+          current: this.#muted ? "muted" : "unmuted",
+        };
+      default:
+        return { type: "unsupported" };
+    }
   }
 }
 
