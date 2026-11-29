@@ -1,5 +1,6 @@
 export class MediaSessionElement extends HTMLElement {
   #audio!: HTMLAudioElement;
+  #syncing = Promise.resolve();
 
   connectedCallback() {
     this.#audio = this.querySelector("audio")!;
@@ -9,30 +10,27 @@ export class MediaSessionElement extends HTMLElement {
     return navigator.mediaSession;
   }
 
-  set playbackState(state: Exclude<MediaSessionPlaybackState, "none">) {
+  syncPlaybackState(state: Exclude<MediaSessionPlaybackState, "none">) {
+    this.#syncing = this.#syncing.then(
+      async () => await this.#applyPlaybackState(state),
+      async () => await this.#applyPlaybackState(state),
+    );
+    return this.#syncing;
+  }
+
+  async #applyPlaybackState(state: Exclude<MediaSessionPlaybackState, "none">) {
     switch (state) {
       case "playing":
-        this.#toPlaying();
+        await this.#audio.play();
         break;
       case "paused":
-        this.#toPaused();
+        this.#audio.pause();
         break;
       default:
         state satisfies never;
     }
-  }
-
-  #toPlaying() {
-    this.#audio.play().catch(console.error);
     if (this.#mediaSession) {
-      this.#mediaSession.playbackState = "playing";
-    }
-  }
-
-  #toPaused() {
-    this.#audio.pause();
-    if (this.#mediaSession) {
-      this.#mediaSession.playbackState = "paused";
+      this.#mediaSession.playbackState = state;
     }
   }
 

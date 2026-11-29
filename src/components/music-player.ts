@@ -1,6 +1,11 @@
 import { Music } from "../domain/music";
 import type { MusicHandle } from "../domain/music-handle";
-import { AudioPlayer, type LoadResult } from "../lib/audio-player";
+import {
+  AudioPlayer,
+  type AudioPlayerEventMap,
+  type LoadResult,
+  type PlaybackState,
+} from "../lib/audio-player";
 import { MusicSettingsStorage } from "../storage/music/settings";
 import {
   ShortcutKeyHandler,
@@ -26,12 +31,20 @@ export class MusicPlayerElement extends HTMLElement {
   #framesUntilUpdate = 0;
 
   connectedCallback() {
+    this.#setupAudioPlayer();
     this.#setupMediaSession();
     this.#setupControlsFieldset();
     this.#setupPlayControl();
     this.#setupVolumeControl();
     this.#setupTempoControl();
     this.#setupShortcutKey();
+  }
+
+  #setupAudioPlayer() {
+    this.#audioPlayer.addEventListener("playback-state", (e) => {
+      const ev = e as AudioPlayerEventMap["playback-state"];
+      this.#renderPlaybackState(ev.detail.state);
+    });
   }
 
   #setupMediaSession() {
@@ -116,7 +129,12 @@ export class MusicPlayerElement extends HTMLElement {
     const { id, metadata } = handle;
 
     dispatchTypedEvent(this, "music-player:start-loading", { id });
-    this.#pauseUI();
+    if (this.#loadedMusic) {
+      const result = await this.#audioPlayer.pause();
+      if (result.type === "unavailable") {
+        console.error(`audio player is unavailable: ${result.reason}`);
+      }
+    }
 
     let buffer: ArrayBuffer;
     try {
@@ -235,8 +253,6 @@ export class MusicPlayerElement extends HTMLElement {
     const result = await this.#audioPlayer.play();
     switch (result.type) {
       case "success":
-        dispatchTypedEvent(this, "music-player:play", { music: this.#loadedMusic });
-        this.#renderForPlay();
         break;
       case "unavailable":
         console.error(`audio player is unavailable: ${result.reason}`);
@@ -248,7 +264,7 @@ export class MusicPlayerElement extends HTMLElement {
 
   #renderForPlay() {
     this.#playControl.state = "playing";
-    this.#mediaSession.playbackState = "playing";
+    this.#mediaSession.syncPlaybackState("playing").catch(console.error);
     this.#startUpdateCurrentTime();
   }
 
@@ -257,8 +273,6 @@ export class MusicPlayerElement extends HTMLElement {
     const result = await this.#audioPlayer.pause();
     switch (result.type) {
       case "success":
-        dispatchTypedEvent(this, "music-player:pause", { music: this.#loadedMusic });
-        this.#renderForPause();
         break;
       case "unavailable":
         console.error(`audio player is unavailable: ${result.reason}`);
@@ -270,7 +284,7 @@ export class MusicPlayerElement extends HTMLElement {
 
   #renderForPause() {
     this.#playControl.state = "paused";
-    this.#mediaSession.playbackState = "paused";
+    this.#mediaSession.syncPlaybackState("paused").catch(console.error);
     this.#stopUpdateCurrentTime();
   }
 
@@ -278,12 +292,8 @@ export class MusicPlayerElement extends HTMLElement {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
     const result = await this.#audioPlayer.togglePlaying();
     switch (result.type) {
-      case "success": {
-        const eventType = result.current === "paused" ? "music-player:pause" : "music-player:play";
-        dispatchTypedEvent(this, eventType, { music: this.#loadedMusic });
-        this.#renderForTogglePlaying(result.current);
+      case "success":
         break;
-      }
       case "unavailable":
         console.error(`audio player is unavailable: ${result.reason}`);
         break;
@@ -292,16 +302,20 @@ export class MusicPlayerElement extends HTMLElement {
     }
   }
 
-  #renderForTogglePlaying(current: "paused" | "playing") {
-    switch (current) {
+  #renderPlaybackState(state: PlaybackState) {
+    if (!this.#loadedMusic) return;
+
+    switch (state) {
       case "paused":
+        dispatchTypedEvent(this, "music-player:pause", { music: this.#loadedMusic });
         this.#renderForPause();
         break;
       case "playing":
+        dispatchTypedEvent(this, "music-player:play", { music: this.#loadedMusic });
         this.#renderForPlay();
         break;
       default:
-        current satisfies never;
+        state satisfies never;
     }
   }
 
@@ -345,11 +359,6 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   // helpers
-
-  #pauseUI() {
-    this.#playControl.state = "paused";
-    this.#stopUpdateCurrentTime();
-  }
 
   #loadToUI(music: Pick<Music, "metadata" | "settings">) {
     const { metadata, settings } = music;

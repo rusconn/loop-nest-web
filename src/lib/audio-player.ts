@@ -3,9 +3,12 @@ import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } fro
 import { dispatchTypedEvent } from "../utils/event";
 
 export type AudioPlayerEventMap = {
+  "playback-state": CustomEvent<{ state: PlaybackState }>;
   end: CustomEvent<{}>;
   "entire-loop": CustomEvent<{}>;
 };
+
+export type PlaybackState = "playing" | "paused";
 
 export type LoadOptions = {
   tempo?: number;
@@ -181,6 +184,10 @@ export class AudioPlayer extends EventTarget {
     this.#intervalStartTime = context.currentTime;
   }
 
+  #dispatchPlaybackState(state: PlaybackState) {
+    dispatchTypedEvent(this, "playback-state", { state });
+  }
+
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
     const validatedOptions = parseLoadOptions(options);
 
@@ -248,9 +255,11 @@ export class AudioPlayer extends EventTarget {
 
     switch (nodes.context.state) {
       case "running":
+        this.#dispatchPlaybackState("playing");
         return { type: "success" };
       case "suspended":
         await nodes.context.resume();
+        this.#dispatchPlaybackState("playing");
         return { type: "success" };
       default:
         return { type: "unavailable", reason: "invalid-state" };
@@ -266,12 +275,17 @@ export class AudioPlayer extends EventTarget {
     if (!nodes) {
       return { type: "unavailable", reason: "not-ready" };
     }
-    if (nodes.context.state !== "running") {
-      return { type: "unavailable", reason: "invalid-state" };
+    switch (nodes.context.state) {
+      case "suspended":
+        this.#dispatchPlaybackState("paused");
+        return { type: "success" };
+      case "running":
+        await nodes.context.suspend();
+        this.#dispatchPlaybackState("paused");
+        return { type: "success" };
+      default:
+        return { type: "unavailable", reason: "invalid-state" };
     }
-
-    await nodes.context.suspend();
-    return { type: "success" };
   }
 
   async togglePlaying(): Promise<TogglePlayingResult> {
@@ -287,9 +301,11 @@ export class AudioPlayer extends EventTarget {
     switch (nodes.context.state) {
       case "running":
         await nodes.context.suspend();
+        this.#dispatchPlaybackState("paused");
         return { type: "success", current: "paused" };
       case "suspended":
         await nodes.context.resume();
+        this.#dispatchPlaybackState("playing");
         return { type: "success", current: "playing" };
       default:
         return { type: "unavailable", reason: "invalid-state" };
@@ -356,6 +372,7 @@ export class AudioPlayer extends EventTarget {
         newSource.loop = Boolean(loop);
         if (!loop) {
           newSource.onended = () => {
+            this.#dispatchPlaybackState("paused");
             dispatchTypedEvent(this, "end", {});
           };
         }
