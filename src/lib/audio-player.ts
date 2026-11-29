@@ -78,6 +78,7 @@ export class AudioPlayer extends EventTarget {
   }
 
   set volume(volume: number) {
+    const value = parseVolume(volume);
     if (!this.#context || !this.#gainNode) {
       return;
     }
@@ -86,7 +87,7 @@ export class AudioPlayer extends EventTarget {
       case "loaded":
       case "playing":
       case "paused":
-        this.#gainNode.gain.value = volume;
+        this.#gainNode.gain.value = value;
         break;
       default:
         break;
@@ -94,6 +95,7 @@ export class AudioPlayer extends EventTarget {
   }
 
   set tempo(tempo: number) {
+    const value = parseTempo(tempo);
     if (!this.#context || !this.#sourceNode) {
       return;
     }
@@ -104,7 +106,7 @@ export class AudioPlayer extends EventTarget {
       case "paused":
         this.#accElapsedTime = this.currentTime ?? 0;
         this.#intervalStartTime = this.#context.currentTime;
-        this.#sourceNode.playbackRate.value = tempo;
+        this.#sourceNode.playbackRate.value = value;
         break;
       default:
         break;
@@ -439,18 +441,25 @@ type RecreateSourceNodeForSeekArgs = {
 function parseLoadOptions(options: LoadOptions): ValidatedLoadOptions {
   const { tempo = 1, volume = 1, loop = false } = options;
 
-  if (!isPositiveFiniteNumber(tempo)) {
-    throw new RangeError(`tempo must be a positive finite number: ${tempo}`);
-  }
-  if (!isNonNegativeFiniteNumber(volume)) {
-    throw new RangeError(`volume must be a non-negative finite number: ${volume}`);
-  }
-
   return {
-    tempo,
-    volume,
+    tempo: parseTempo(tempo),
+    volume: parseVolume(volume),
     loop: parseLoopOption(loop),
   };
+}
+
+function parseVolume(value: number): number {
+  if (!isNonNegativeFiniteNumber(value)) {
+    throw new RangeError(`volume must be a non-negative finite number: ${value}`);
+  }
+  return value;
+}
+
+function parseTempo(value: number): number {
+  if (!isPositiveFiniteNumber(value)) {
+    throw new RangeError(`tempo must be a positive finite number: ${value}`);
+  }
+  return value;
 }
 
 function parseLoopOption(loop: NonNullable<LoadOptions["loop"]>): ValidatedLoop {
