@@ -106,8 +106,7 @@ export class AudioPlayer extends EventTarget {
       case "loaded":
       case "playing":
       case "paused":
-        this.#accElapsedTime = this.currentTime ?? 0;
-        this.#intervalStartTime = this.#context.currentTime;
+        this.#setTimeBase(this.currentTime ?? 0);
         this.#sourceNode.playbackRate.value = value;
         break;
       default:
@@ -141,6 +140,11 @@ export class AudioPlayer extends EventTarget {
       (this.#context.currentTime - this.#intervalStartTime) * //
       this.#sourceNode.playbackRate.value
     );
+  }
+
+  #setTimeBase(elapsed: number) {
+    this.#accElapsedTime = elapsed;
+    this.#intervalStartTime = this.#context!.currentTime;
   }
 
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
@@ -191,8 +195,7 @@ export class AudioPlayer extends EventTarget {
     });
     this.#state = "loaded";
     this.#audioDuration = buffer.duration;
-    this.#accElapsedTime = 0;
-    this.#intervalStartTime = this.#context!.currentTime;
+    this.#setTimeBase(0);
 
     return { type: "success" };
   }
@@ -341,8 +344,7 @@ export class AudioPlayer extends EventTarget {
     }
 
     this.#recreateSourceNode({ type: "seek", offset });
-    this.#accElapsedTime = offset;
-    this.#intervalStartTime = this.#context.currentTime;
+    this.#setTimeBase(offset);
     return { type: "success" };
   }
 
