@@ -1,28 +1,22 @@
 import type { Tagged } from "type-fest";
 
-import { clamp } from "../../lib/math";
 import { isRecord } from "../../lib/type-guard";
-import {
-  isFiniteNumber,
-  type NonNegativeFiniteNumber,
-  type PositiveFiniteNumber,
-} from "../_shared/number";
+import { Tempo } from "./settings/tempo";
+import { Volume } from "./settings/volume";
 
 type Raw = {
-  volume: NonNegativeFiniteNumber;
-  tempo: PositiveFiniteNumber;
+  volume: Volume;
+  tempo: Tempo;
 };
 
 export type Settings = Tagged<Raw, "MusicSettings">;
 
-const VOLUME_MIN = 0;
-const VOLUME_MAX = 1;
-const TEMPO_MIN = 0.5;
-const TEMPO_MAX = 1.5;
-
 export const Settings = {
   create(): Settings {
-    return { volume: 1, tempo: 1 } as Settings;
+    return {
+      volume: Volume.create(),
+      tempo: Tempo.create(),
+    } as Settings;
   },
 
   parse(input: string): Settings | undefined {
@@ -36,23 +30,28 @@ export const Settings = {
     if (!isRecord(parsed)) {
       return undefined;
     }
-    if (!isFiniteNumber(parsed.volume) || !isFiniteNumber(parsed.tempo)) {
+
+    const volume = Volume.parse(parsed.volume);
+    const tempo = Tempo.parse(parsed.tempo);
+    if (volume == null || tempo == null) {
       return undefined;
     }
 
     return {
-      volume: clamp(parsed.volume, VOLUME_MIN, VOLUME_MAX),
-      tempo: clamp(parsed.tempo, TEMPO_MIN, TEMPO_MAX),
+      volume,
+      tempo,
     } as Settings;
   },
 
   withVolume(settings: Settings, volume: number): Settings {
-    if (!isFiniteNumber(volume)) {
+    const next = Volume.parse(volume);
+    if (next == null) {
       return settings;
     }
+
     return {
       ...settings,
-      volume: clamp(volume, VOLUME_MIN, VOLUME_MAX) as NonNegativeFiniteNumber,
+      volume: next,
     };
   },
 
@@ -61,12 +60,14 @@ export const Settings = {
   },
 
   withTempo(settings: Settings, tempo: number): Settings {
-    if (!isFiniteNumber(tempo)) {
+    const next = Tempo.parse(tempo);
+    if (next == null) {
       return settings;
     }
+
     return {
       ...settings,
-      tempo: clamp(tempo, TEMPO_MIN, TEMPO_MAX) as PositiveFiniteNumber,
+      tempo: next,
     };
   },
 

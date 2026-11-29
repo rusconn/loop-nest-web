@@ -1,28 +1,19 @@
 import { parseBuffer, type IAudioMetadata } from "music-metadata";
 import type { Tagged } from "type-fest";
 
-import { isOptionalString, isRecord } from "../../lib/type-guard";
-import {
-  isNonNegativeFiniteNumber,
-  isPositiveFiniteNumber,
-  type NonNegativeFiniteNumber,
-  type PositiveFiniteNumber,
-} from "../_shared/number";
+import { isRecord } from "../../lib/type-guard";
+import { isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "../_shared/number";
+import { Common } from "./metadata/common";
+import { Duration } from "./metadata/duration";
+import { LoopInfo } from "./metadata/loop-info";
 
 type Raw = {
   version: number;
-  common: {
-    title: string;
-    artist?: string;
-    album?: string;
-  };
+  common: Common;
   format: {
-    duration: PositiveFiniteNumber;
+    duration: Duration;
   };
-  loopInfo?: {
-    start: NonNegativeFiniteNumber;
-    end: PositiveFiniteNumber;
-  };
+  loopInfo?: LoopInfo;
 };
 
 export type Metadata = Tagged<Raw, "MusicMetadata">;
@@ -49,7 +40,7 @@ export const Metadata = {
       return undefined;
     }
 
-    const common = parseCommon(parsed.common);
+    const common = Common.parse(parsed.common);
     if (common == null) {
       return undefined;
     }
@@ -59,9 +50,9 @@ export const Metadata = {
       return undefined;
     }
 
-    let loopInfo: Raw["loopInfo"] | undefined;
+    let loopInfo: LoopInfo | undefined;
     if ("loopInfo" in parsed) {
-      const info = parseLoopInfo(parsed.loopInfo, format.duration);
+      const info = LoopInfo.parse(parsed.loopInfo, format.duration);
       if (info == null) {
         return undefined;
       }
@@ -96,8 +87,8 @@ export const Metadata = {
       return { kind: "invalid-metadata", cause: e };
     }
 
-    const { duration } = rawMetadata.format;
-    if (!isPositiveFiniteNumber(duration)) {
+    const duration = Duration.parse(rawMetadata.format.duration);
+    if (duration == null) {
       return { kind: "no-duration" };
     }
 
@@ -126,62 +117,29 @@ export const Metadata = {
   },
 };
 
-function parseCommon(value: unknown): Raw["common"] | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  if (typeof value.title !== "string" || value.title.length === 0) {
-    return undefined;
-  }
-  if (!isOptionalString(value.artist) || !isOptionalString(value.album)) {
-    return undefined;
-  }
-
-  return {
-    title: value.title,
-    artist: value.artist,
-    album: value.album,
-  };
-}
-
 function parseFormat(value: unknown): Raw["format"] | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  if (!isPositiveFiniteNumber(value.duration)) {
+
+  const duration = Duration.parse(value.duration);
+  if (duration == null) {
     return undefined;
   }
 
   return {
-    duration: value.duration,
+    duration,
   };
 }
 
-function parseLoopInfo(
-  value: unknown,
-  duration: PositiveFiniteNumber,
-): Raw["loopInfo"] | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const { start, end } = value;
-  if (typeof start !== "number" || typeof end !== "number") {
-    return undefined;
-  }
-
-  const result = createLoopInfo(start, end, duration);
-  return result.kind === "ok" ? result.loopInfo : undefined;
-}
-
 type ParseLoopInfoResult =
-  | { kind: "ok"; loopInfo?: Metadata["loopInfo"] } //
+  | { kind: "ok"; loopInfo?: LoopInfo } //
   | { kind: "err"; message: string };
 
 function parseFileLoopInfo(
   sampleRate: number | undefined,
   vorbis: IAudioMetadata["native"]["vorbis"],
-  duration: PositiveFiniteNumber,
+  duration: Duration,
 ): ParseLoopInfoResult {
   if (!isPositiveFiniteNumber(sampleRate) || !vorbis) {
     return { kind: "ok" };
@@ -207,42 +165,10 @@ function parseFileLoopInfo(
   }
 
   const endSample = loopLength != null ? loopStart + loopLength : loopEnd!;
-  return createLoopInfo(loopStart / sampleRate, endSample / sampleRate, duration);
-}
-
-type CreateLoopInfoResult =
-  | { kind: "ok"; loopInfo: NonNullable<Raw["loopInfo"]> } //
-  | { kind: "err"; message: string };
-
-function createLoopInfo(
-  start: number,
-  end: number,
-  duration: PositiveFiniteNumber,
-): CreateLoopInfoResult {
-  if (!isNonNegativeFiniteNumber(start)) {
-    return { kind: "err", message: `invalid loop start: ${start}` };
-  }
-  if (!isNonNegativeFiniteNumber(end)) {
-    return { kind: "err", message: `invalid loop end: ${end}` };
-  }
-  if (start > end) {
-    return { kind: "err", message: `loop end is before loop start: ${end}` };
-  }
-  if (!isInsideRound(end, duration)) {
-    return { kind: "err", message: `loop end is out of range: ${end}` };
-  }
-
-  return { kind: "ok", loopInfo: { start, end } };
+  return LoopInfo.create(loopStart / sampleRate, endSample / sampleRate, duration);
 }
 
 function parseTagAsNumber(tags: IAudioMetadata["native"]["any"], tagId: string) {
   const tag = tags.find((tag) => tag.id === tagId);
   return tag && Number(tag.value);
-}
-
-function isInsideRound(
-  second: NonNegativeFiniteNumber,
-  duration: PositiveFiniteNumber,
-): second is PositiveFiniteNumber {
-  return 0 < second && second <= duration;
 }
