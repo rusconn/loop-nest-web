@@ -1,5 +1,5 @@
 import { clamp } from "./math";
-import { isFiniteNumber, isNonNegativeFiniteNumber } from "./type-guard";
+import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "./type-guard";
 import { dispatchTypedEvent } from "../utils/event";
 
 export type AudioPlayerEventMap = {
@@ -139,18 +139,20 @@ export class AudioPlayer extends EventTarget {
   }
 
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
+    const validatedOptions = parseLoadOptions(options);
+
     switch (this.#state) {
       case "unloaded":
       case "loaded":
       case "playing":
       case "paused":
-        return await this.#load(audio, options);
+        return await this.#load(audio, validatedOptions);
       default:
         return { type: "unsupported" };
     }
   }
 
-  async #load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
+  async #load(audio: ArrayBuffer, options: ValidatedLoadOptions): Promise<LoadResult> {
     if (!this.#context || !this.#gainNode) {
       await this.#init();
     }
@@ -160,11 +162,12 @@ export class AudioPlayer extends EventTarget {
     this.volume = 0;
     this.#state = "loading";
 
-    const { tempo = 1, volume = 1, loop = false } = options;
-
-    let source: AudioBufferSourceNode;
+    let buffer: AudioBuffer;
+    let loop: ValidatedLoop;
     try {
-      source = await this.#recreateSourceNode({ type: "load", audio, tempo, volume, loop });
+      // may reject with DOMException
+      buffer = await this.#context!.decodeAudioData(audio);
+      loop = resolveLoopForBuffer(options.loop, buffer.duration);
     } catch (e) {
       this.#state = prevState;
       this.volume = prevVolume;
@@ -173,8 +176,16 @@ export class AudioPlayer extends EventTarget {
       }
       throw e;
     }
+
+    this.#recreateSourceNode({
+      type: "load",
+      buffer,
+      tempo: options.tempo,
+      volume: options.volume,
+      loop,
+    });
     this.#state = "loaded";
-    this.#audioDuration = source.buffer?.duration ?? 0;
+    this.#audioDuration = buffer.duration;
     this.#accElapsedTime = 0;
     this.#intervalStartTime = this.#context!.currentTime;
 
@@ -324,13 +335,13 @@ export class AudioPlayer extends EventTarget {
       return { type: "unsupported" };
     }
 
-    await this.#recreateSourceNode({ type: "seek", offset });
+    this.#recreateSourceNode({ type: "seek", offset });
     this.#accElapsedTime = offset;
     this.#intervalStartTime = this.#context.currentTime;
     return { type: "success" };
   }
 
-  async #recreateSourceNode(args: RecreateSourceNodeArgs): Promise<AudioBufferSourceNode> {
+  #recreateSourceNode(args: RecreateSourceNodeArgs) {
     if (!this.#context || !this.#gainNode) {
       throw new Error("bug");
     }
@@ -342,9 +353,8 @@ export class AudioPlayer extends EventTarget {
     switch (args.type) {
       case "load": {
         offset = 0;
-        const { audio, tempo, volume, loop } = args;
-        // may reject with DOMException
-        newSource.buffer = await this.#context.decodeAudioData(audio);
+        const { buffer, tempo, volume, loop } = args;
+        newSource.buffer = buffer;
         newSource.playbackRate.value = tempo;
         this.#gainNode.gain.value = volume;
         newSource.loop = Boolean(loop);
@@ -391,8 +401,6 @@ export class AudioPlayer extends EventTarget {
       oldSource.disconnect();
       oldSource.buffer = null;
     }
-
-    return newSource;
   }
 
   toggleMute(): ToggleMuteResult {
@@ -406,19 +414,79 @@ export class AudioPlayer extends EventTarget {
   }
 }
 
+type ValidatedLoop = boolean | { start: number; end: number };
+
+type ValidatedLoadOptions = {
+  tempo: number;
+  volume: number;
+  loop: ValidatedLoop;
+};
+
 type RecreateSourceNodeArgs =
   | RecreateSourceNodeForLoadArgs //
   | RecreateSourceNodeForSeekArgs;
 
-type RecreateSourceNodeForLoadArgs = {
+type RecreateSourceNodeForLoadArgs = ValidatedLoadOptions & {
   type: "load";
-  audio: ArrayBuffer;
-  tempo: number;
-  volume: number;
-  loop: boolean | { start: number; end: number };
+  buffer: AudioBuffer;
 };
 
 type RecreateSourceNodeForSeekArgs = {
   type: "seek";
   offset: number;
 };
+
+function parseLoadOptions(options: LoadOptions): ValidatedLoadOptions {
+  const { tempo = 1, volume = 1, loop = false } = options;
+
+  if (!isPositiveFiniteNumber(tempo)) {
+    throw new RangeError(`tempo must be a positive finite number: ${tempo}`);
+  }
+  if (!isNonNegativeFiniteNumber(volume)) {
+    throw new RangeError(`volume must be a non-negative finite number: ${volume}`);
+  }
+
+  return {
+    tempo,
+    volume,
+    loop: parseLoopOption(loop),
+  };
+}
+
+function parseLoopOption(loop: NonNullable<LoadOptions["loop"]>): ValidatedLoop {
+  if (typeof loop === "boolean") {
+    return loop;
+  }
+
+  if (!isNonNegativeFiniteNumber(loop.start)) {
+    throw new RangeError(`loop.start must be a non-negative finite number: ${loop.start}`);
+  }
+  if (!isPositiveFiniteNumber(loop.end)) {
+    throw new RangeError(`loop.end must be a positive finite number: ${loop.end}`);
+  }
+  if (loop.start >= loop.end) {
+    throw new RangeError(`loop.end (${loop.end}) must be greater than loop.start (${loop.start})`);
+  }
+
+  return {
+    start: loop.start,
+    end: loop.end,
+  };
+}
+
+function resolveLoopForBuffer(loop: ValidatedLoop, duration: number): ValidatedLoop {
+  if (typeof loop === "boolean") {
+    return loop;
+  }
+
+  if (loop.start >= duration) {
+    throw new RangeError(
+      `loop.start (${loop.start}) must be less than audio duration (${duration})`,
+    );
+  }
+
+  return {
+    start: loop.start,
+    end: Math.min(loop.end, duration),
+  };
+}
