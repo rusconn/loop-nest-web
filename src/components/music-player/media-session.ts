@@ -1,3 +1,5 @@
+import { isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "../../lib/type-guard";
+
 export class MediaSessionElement extends HTMLElement {
   #audio!: HTMLAudioElement;
   #syncing = Promise.resolve();
@@ -34,19 +36,43 @@ export class MediaSessionElement extends HTMLElement {
     }
   }
 
-  setActionHandler(action: MediaSessionAction, handler: MediaSessionActionHandler) {
-    if (this.#mediaSession) {
-      this.#mediaSession.setActionHandler(action, handler);
+  setActionHandler(action: MediaSessionAction, handler: MediaSessionActionHandler | null) {
+    const mediaSession = this.#mediaSession;
+    if (!mediaSession) return;
+
+    try {
+      mediaSession.setActionHandler(action, handler);
+    } catch (e) {
+      if (!(e instanceof DOMException) || e.name !== "NotSupportedError") {
+        throw e;
+      }
     }
   }
 
   loadMetadata(metadata: MediaMetadataInit) {
     if (this.#mediaSession && "MediaMetadata" in window) {
       this.#mediaSession.metadata = new MediaMetadata(metadata);
-      this.#mediaSession.setPositionState({
-        position: 0,
-        duration: 0,
-      });
     }
+  }
+
+  syncPositionState(state: MediaPositionState) {
+    const mediaSession = this.#mediaSession;
+    if (!mediaSession) return;
+
+    const { duration, position, playbackRate } = state;
+    if (
+      !isPositiveFiniteNumber(duration) ||
+      !isNonNegativeFiniteNumber(position) ||
+      !isPositiveFiniteNumber(playbackRate)
+    ) {
+      mediaSession.setPositionState();
+      return;
+    }
+
+    mediaSession.setPositionState({
+      duration,
+      position: Math.min(position, duration),
+      playbackRate,
+    });
   }
 }

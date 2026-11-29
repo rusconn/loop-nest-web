@@ -29,6 +29,7 @@ export class MusicPlayerElement extends HTMLElement {
   #loadedMusic: Music | undefined;
   #updateDisplayRequestId = 0;
   #framesUntilUpdate = 0;
+  #lastMediaSessionPositionUpdate = 0;
 
   connectedCallback() {
     this.#setupAudioPlayer();
@@ -54,6 +55,17 @@ export class MusicPlayerElement extends HTMLElement {
     });
     this.#mediaSession.setActionHandler("pause", async () => {
       await this.pause();
+    });
+    this.#mediaSession.setActionHandler("seekto", async (details) => {
+      if (details.seekTime != null) {
+        await this.seekTo(details.seekTime);
+      }
+    });
+    this.#mediaSession.setActionHandler("seekbackward", async (details) => {
+      await this.seekBy(-(details.seekOffset ?? 10));
+    });
+    this.#mediaSession.setActionHandler("seekforward", async (details) => {
+      await this.seekBy(details.seekOffset ?? 10);
     });
   }
 
@@ -246,6 +258,7 @@ export class MusicPlayerElement extends HTMLElement {
     this.#tempoControl.tempo = settings.tempo;
     this.#loadedMusic.settings = settings;
     MusicSettingsStorage.upsert(this.#loadedMusic.id, settings);
+    this.#syncMediaSessionPosition();
   }
 
   async play() {
@@ -265,6 +278,7 @@ export class MusicPlayerElement extends HTMLElement {
   #renderForPlay() {
     this.#playControl.state = "playing";
     this.#mediaSession.syncPlaybackState("playing").catch(console.error);
+    this.#syncMediaSessionPosition();
     this.#startUpdateCurrentTime();
   }
 
@@ -285,6 +299,7 @@ export class MusicPlayerElement extends HTMLElement {
   #renderForPause() {
     this.#playControl.state = "paused";
     this.#mediaSession.syncPlaybackState("paused").catch(console.error);
+    this.#syncMediaSessionPosition();
     this.#stopUpdateCurrentTime();
   }
 
@@ -334,6 +349,7 @@ export class MusicPlayerElement extends HTMLElement {
     switch (result.type) {
       case "success":
         this.#playControl.time = this.#audioPlayer.currentTime ?? 0;
+        this.#syncMediaSessionPosition();
         break;
       case "unavailable":
         console.error(`audio player is unavailable: ${result.reason}`);
@@ -371,11 +387,28 @@ export class MusicPlayerElement extends HTMLElement {
     this.#controlsFieldset.disabled = false;
   }
 
-  #loadToMediaSession(music: Pick<Music, "metadata">) {
+  #loadToMediaSession(music: Pick<Music, "metadata" | "settings">) {
     this.#mediaSession.loadMetadata(music.metadata.common);
+    this.#mediaSession.syncPositionState({
+      duration: music.metadata.format.duration,
+      position: 0,
+      playbackRate: music.settings.tempo,
+    });
+  }
+
+  #syncMediaSessionPosition() {
+    if (!this.#loadedMusic) return;
+
+    const { metadata, settings } = this.#loadedMusic;
+    this.#mediaSession.syncPositionState({
+      duration: metadata.format.duration,
+      position: this.#audioPlayer.currentTime ?? 0,
+      playbackRate: settings.tempo,
+    });
   }
 
   #startUpdateCurrentTime() {
+    this.#lastMediaSessionPositionUpdate = 0;
     this.#updateDisplayRequestId = requestAnimationFrame(this.#updateCurrentTime);
   }
 
@@ -384,9 +417,14 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   #updateCurrentTime = () => {
+    const now = performance.now();
     if (--this.#framesUntilUpdate <= 0) {
       this.#framesUntilUpdate = 3;
       this.#playControl.time = this.#audioPlayer.currentTime ?? 0;
+    }
+    if (now - this.#lastMediaSessionPositionUpdate >= 1000) {
+      this.#lastMediaSessionPositionUpdate = now;
+      this.#syncMediaSessionPosition();
     }
     this.#updateDisplayRequestId = requestAnimationFrame(this.#updateCurrentTime);
   };
