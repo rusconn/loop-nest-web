@@ -7,13 +7,6 @@ export type AudioPlayerEventMap = {
   "entire-loop": CustomEvent<{}>;
 };
 
-type State =
-  | "unloaded" //
-  | "loading"
-  | "loaded"
-  | "playing"
-  | "paused";
-
 export type LoadOptions = {
   tempo?: number;
   volume?: number;
@@ -23,182 +16,57 @@ export type LoadOptions = {
 export type LoadResult =
   | { type: "success" } //
   | { type: "failed"; cause: DOMException }
-  | { type: "unsupported" };
+  | UnavailableResult;
 
 type PlayResult =
   | { type: "success" } //
-  | { type: "unsupported" };
+  | UnavailableResult;
 
 type PauseResult =
   | { type: "success" } //
-  | { type: "unsupported" };
+  | UnavailableResult;
 
 type TogglePlayingResult =
   | { type: "success"; current: "playing" | "paused" } //
-  | { type: "unsupported" };
+  | UnavailableResult;
 
 type SeekResult =
   | { type: "success" } //
-  | { type: "unsupported" };
+  | UnavailableResult;
 
 type ToggleMuteResult =
   | { type: "success"; current: "muted" | "unmuted" } //
-  | { type: "unsupported" };
+  | UnavailableResult;
+
+export type UnavailableResult = {
+  type: "unavailable";
+  reason: "loading" | "not-ready" | "invalid-state";
+};
+
+type SettingResult =
+  | { type: "success" } //
+  | UnavailableResult;
+
+type AudioNodes = {
+  context: AudioContext;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  mute: GainNode;
+};
 
 export class AudioPlayer extends EventTarget {
-  #state: State = "unloaded";
-
-  #context: AudioContext | undefined;
-  #sourceNode: AudioBufferSourceNode | undefined;
-  #gainNode: GainNode | undefined;
-  #muteNode: GainNode | undefined;
-
+  #loading = false;
   #muted = false;
+
+  // basically, use #nodes()
+  #_context: AudioContext | undefined;
+  #_sourceNode: AudioBufferSourceNode | undefined;
+  #_gainNode: GainNode | undefined;
+  #_muteNode: GainNode | undefined;
 
   #audioDuration = 0;
   #accElapsedTime = 0;
   #intervalStartTime = 0;
-
-  get currentTime() {
-    if (!this.#context || !this.#sourceNode) {
-      return;
-    }
-
-    const currentTime = this.#accElapsedTime + this.#intervalElapsedTime();
-
-    if (this.#sourceNode.loop && this.#sourceNode.loopEnd > 0) {
-      if (currentTime >= this.#sourceNode.loopEnd) {
-        const introDuration = this.#sourceNode.loopStart;
-        const loopDuration = this.#sourceNode.loopEnd - this.#sourceNode.loopStart;
-        return ((currentTime - introDuration) % loopDuration) + introDuration;
-      }
-    } else if (this.#audioDuration > 0 && currentTime >= this.#audioDuration) {
-      return currentTime % this.#audioDuration;
-    }
-
-    return currentTime;
-  }
-
-  set volume(volume: number) {
-    const value = parseVolume(volume);
-    if (!this.#context || !this.#gainNode) {
-      return;
-    }
-
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        this.#gainNode.gain.value = value;
-        break;
-      default:
-        break;
-    }
-  }
-
-  set tempo(tempo: number) {
-    const value = parseTempo(tempo);
-    if (!this.#context || !this.#sourceNode) {
-      return;
-    }
-
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        this.#setTimeBase(this.currentTime ?? 0);
-        this.#sourceNode.playbackRate.value = value;
-        break;
-      default:
-        break;
-    }
-  }
-
-  set muted(muted: boolean) {
-    if (!this.#context || !this.#muteNode) {
-      return;
-    }
-
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        this.#muted = muted;
-        this.#muteNode.gain.value = Number(!muted);
-        break;
-      default:
-        break;
-    }
-  }
-
-  #intervalElapsedTime() {
-    if (!this.#context || !this.#sourceNode) {
-      return 0;
-    }
-
-    return (
-      (this.#context.currentTime - this.#intervalStartTime) * //
-      this.#sourceNode.playbackRate.value
-    );
-  }
-
-  #setTimeBase(elapsed: number) {
-    this.#accElapsedTime = elapsed;
-    this.#intervalStartTime = this.#context!.currentTime;
-  }
-
-  async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
-    const validatedOptions = parseLoadOptions(options);
-
-    switch (this.#state) {
-      case "unloaded":
-      case "loaded":
-      case "playing":
-      case "paused":
-        return await this.#load(audio, validatedOptions);
-      default:
-        return { type: "unsupported" };
-    }
-  }
-
-  async #load(audio: ArrayBuffer, options: ValidatedLoadOptions): Promise<LoadResult> {
-    if (!this.#context || !this.#gainNode) {
-      await this.#init();
-    }
-
-    const prevState = this.#state;
-    const prevVolume = this.#gainNode?.gain.value ?? 1;
-    this.volume = 0;
-    this.#state = "loading";
-
-    let buffer: AudioBuffer;
-    let loop: ValidatedLoop;
-    try {
-      // may reject with DOMException
-      buffer = await this.#context!.decodeAudioData(audio);
-      loop = resolveLoopForBuffer(options.loop, buffer.duration);
-    } catch (e) {
-      this.#state = prevState;
-      this.volume = prevVolume;
-      if (e instanceof DOMException) {
-        return { type: "failed", cause: e };
-      }
-      throw e;
-    }
-
-    this.#recreateSourceNode({
-      type: "load",
-      buffer,
-      tempo: options.tempo,
-      volume: options.volume,
-      loop,
-    });
-    this.#state = "loaded";
-    this.#audioDuration = buffer.duration;
-    this.#setTimeBase(0);
-
-    return { type: "success" };
-  }
 
   async #init() {
     const context = new AudioContext();
@@ -212,97 +80,219 @@ export class AudioPlayer extends EventTarget {
         .connect(mute)
         .connect(context.destination);
 
-      this.#context = context;
-      this.#gainNode = gain;
-      this.#muteNode = mute;
+      this.#_context = context;
+      this.#_gainNode = gain;
+      this.#_muteNode = mute;
     } catch (e) {
       await context.close().catch(() => {});
       throw e;
     }
   }
 
-  async play(): Promise<PlayResult> {
-    switch (this.#state) {
-      case "loaded":
-      case "paused":
-        return await this.#play();
-      default:
-        return { type: "unsupported" };
+  get #nodes(): AudioNodes | undefined {
+    const context = this.#_context;
+    const source = this.#_sourceNode;
+    const gain = this.#_gainNode;
+    const mute = this.#_muteNode;
+
+    if (!context || !source || !gain || !mute) {
+      return;
     }
+
+    return { context, source, gain, mute };
   }
 
-  async #play(): Promise<PlayResult> {
-    if (!this.#context) {
-      return { type: "unsupported" };
+  get currentTime() {
+    const nodes = this.#nodes;
+    if (!nodes) return;
+
+    const currentTime = this.#accElapsedTime + this.#intervalElapsedTime(nodes);
+
+    if (nodes.source.loop && nodes.source.loopEnd > 0) {
+      if (currentTime >= nodes.source.loopEnd) {
+        const introDuration = nodes.source.loopStart;
+        const loopDuration = nodes.source.loopEnd - nodes.source.loopStart;
+        return ((currentTime - introDuration) % loopDuration) + introDuration;
+      }
+    } else if (this.#audioDuration > 0 && currentTime >= this.#audioDuration) {
+      return currentTime % this.#audioDuration;
     }
 
-    await this.#context.resume();
-    this.#state = "playing";
+    return currentTime;
+  }
+
+  setVolume(volume: number): SettingResult {
+    const value = parseVolume(volume);
+
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
+    }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    nodes.gain.gain.value = value;
     return { type: "success" };
   }
 
-  async pause(): Promise<PauseResult> {
-    switch (this.#state) {
-      case "playing":
-        return await this.#pause();
-      default:
-        return { type: "unsupported" };
+  setTempo(tempo: number): SettingResult {
+    const value = parseTempo(tempo);
+
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
+    }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    this.#setTimeBase(this.currentTime ?? 0, nodes.context);
+    nodes.source.playbackRate.value = value;
+    return { type: "success" };
+  }
+
+  setMuted(muted: boolean): SettingResult {
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
+    }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    this.#muted = muted;
+    nodes.mute.gain.value = Number(!muted);
+    return { type: "success" };
+  }
+
+  #intervalElapsedTime({ context, source }: AudioNodes) {
+    return (
+      (context.currentTime - this.#intervalStartTime) * //
+      source.playbackRate.value
+    );
+  }
+
+  #setTimeBase(elapsed: number, context: AudioContext) {
+    this.#accElapsedTime = elapsed;
+    this.#intervalStartTime = context.currentTime;
+  }
+
+  async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
+    const validatedOptions = parseLoadOptions(options);
+
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
+    }
+
+    return await this.#load(audio, validatedOptions);
+  }
+
+  async #load(audio: ArrayBuffer, options: ValidatedLoadOptions): Promise<LoadResult> {
+    this.#loading = true;
+    try {
+      if (!this.#_context || !this.#_gainNode) {
+        await this.#init();
+      }
+
+      const context = this.#_context;
+      const gain = this.#_gainNode;
+      if (!context || !gain) {
+        throw new Error("bug");
+      }
+      const prevVolume = gain.gain.value;
+      gain.gain.value = 0;
+
+      let buffer: AudioBuffer;
+      let loop: ValidatedLoop;
+      try {
+        // may reject with DOMException
+        buffer = await context.decodeAudioData(audio);
+        loop = resolveLoopForBuffer(options.loop, buffer.duration);
+      } catch (e) {
+        gain.gain.value = prevVolume;
+        if (e instanceof DOMException) {
+          return { type: "failed", cause: e };
+        }
+        throw e;
+      }
+
+      this.#recreateSourceNode({
+        type: "load",
+        buffer,
+        tempo: options.tempo,
+        volume: options.volume,
+        loop,
+      });
+      this.#audioDuration = buffer.duration;
+      this.#setTimeBase(0, context);
+
+      return { type: "success" };
+    } finally {
+      this.#loading = false;
     }
   }
 
-  async #pause(): Promise<PauseResult> {
-    if (!this.#context) {
-      return { type: "unsupported" };
+  async play(): Promise<PlayResult> {
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
     }
 
-    await this.#context.suspend();
-    this.#state = "paused";
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    switch (nodes.context.state) {
+      case "running":
+        return { type: "success" };
+      case "suspended":
+        await nodes.context.resume();
+        return { type: "success" };
+      default:
+        return { type: "unavailable", reason: "invalid-state" };
+    }
+  }
+
+  async pause(): Promise<PauseResult> {
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
+    }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+    if (nodes.context.state !== "running") {
+      return { type: "unavailable", reason: "invalid-state" };
+    }
+
+    await nodes.context.suspend();
     return { type: "success" };
   }
 
   async togglePlaying(): Promise<TogglePlayingResult> {
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        return await this.#togglePlaying();
-      default:
-        return { type: "unsupported" };
-    }
-  }
-
-  async #togglePlaying(): Promise<TogglePlayingResult> {
-    if (!this.#context) {
-      return { type: "unsupported" };
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
     }
 
-    switch (this.#context.state) {
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    switch (nodes.context.state) {
       case "running":
-        return await this.#pauseForToggle();
+        await nodes.context.suspend();
+        return { type: "success", current: "paused" };
       case "suspended":
-        return await this.#playForToggle();
+        await nodes.context.resume();
+        return { type: "success", current: "playing" };
       default:
-        return { type: "unsupported" };
-    }
-  }
-
-  async #playForToggle() {
-    const result = await this.play();
-    switch (result.type) {
-      case "success":
-        return { ...result, current: "playing" } as const;
-      default:
-        return result;
-    }
-  }
-
-  async #pauseForToggle() {
-    const result = await this.pause();
-    switch (result.type) {
-      case "success":
-        return { ...result, current: "paused" } as const;
-      default:
-        return result;
+        return { type: "unavailable", reason: "invalid-state" };
     }
   }
 
@@ -311,14 +301,16 @@ export class AudioPlayer extends EventTarget {
       throw new RangeError(`sec must be a non-negative finite number: ${sec}`);
     }
 
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        return await this.#seekTo(Math.min(sec, this.#audioDuration));
-      default:
-        return { type: "unsupported" };
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
     }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    return await this.#seekTo(Math.min(sec, this.#audioDuration), nodes.context);
   }
 
   async seekBy(delta: number): Promise<SeekResult> {
@@ -326,35 +318,32 @@ export class AudioPlayer extends EventTarget {
       throw new RangeError(`delta must be a finite number: ${delta}`);
     }
 
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused": {
-        const offset = clamp((this.currentTime ?? 0) + delta, 0, this.#audioDuration);
-        return await this.#seekTo(offset);
-      }
-      default:
-        return { type: "unsupported" };
+    if (this.#loading) {
+      return { type: "unavailable", reason: "loading" };
     }
+
+    const nodes = this.#nodes;
+    if (!nodes) {
+      return { type: "unavailable", reason: "not-ready" };
+    }
+
+    const offset = clamp((this.currentTime ?? 0) + delta, 0, this.#audioDuration);
+    return await this.#seekTo(offset, nodes.context);
   }
 
-  async #seekTo(offset: number): Promise<SeekResult> {
-    if (!this.#context) {
-      return { type: "unsupported" };
-    }
-
+  async #seekTo(offset: number, context: AudioContext): Promise<SeekResult> {
     this.#recreateSourceNode({ type: "seek", offset });
-    this.#setTimeBase(offset);
+    this.#setTimeBase(offset, context);
     return { type: "success" };
   }
 
   #recreateSourceNode(args: RecreateSourceNodeArgs) {
-    if (!this.#context || !this.#gainNode) {
+    if (!this.#_context || !this.#_gainNode) {
       throw new Error("bug");
     }
 
-    const oldSource = this.#sourceNode;
-    const newSource = this.#context.createBufferSource();
+    const oldSource = this.#_sourceNode;
+    const newSource = this.#_context.createBufferSource();
 
     let offset;
     switch (args.type) {
@@ -363,7 +352,7 @@ export class AudioPlayer extends EventTarget {
         const { buffer, tempo, volume, loop } = args;
         newSource.buffer = buffer;
         newSource.playbackRate.value = tempo;
-        this.#gainNode.gain.value = volume;
+        this.#_gainNode.gain.value = volume;
         newSource.loop = Boolean(loop);
         if (!loop) {
           newSource.onended = () => {
@@ -399,9 +388,9 @@ export class AudioPlayer extends EventTarget {
         args satisfies never;
     }
 
-    this.#sourceNode = newSource;
-    this.#sourceNode.connect(this.#gainNode);
-    this.#sourceNode.start(0, offset);
+    this.#_sourceNode = newSource;
+    this.#_sourceNode.connect(this.#_gainNode);
+    this.#_sourceNode.start(0, offset);
 
     if (oldSource) {
       oldSource.onended = null;
@@ -411,22 +400,12 @@ export class AudioPlayer extends EventTarget {
   }
 
   toggleMute(): ToggleMuteResult {
-    if (!this.#context || !this.#muteNode) {
-      return { type: "unsupported" };
-    }
-
-    switch (this.#state) {
-      case "loaded":
-      case "playing":
-      case "paused":
-        this.muted = !this.#muted;
-        return {
-          type: "success",
-          current: this.#muted ? "muted" : "unmuted",
-        };
-      default:
-        return { type: "unsupported" };
-    }
+    const result = this.setMuted(!this.#muted);
+    if (result.type === "unavailable") return result;
+    return {
+      type: "success",
+      current: this.#muted ? "muted" : "unmuted",
+    };
   }
 }
 

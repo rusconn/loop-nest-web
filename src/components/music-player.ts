@@ -164,8 +164,8 @@ export class MusicPlayerElement extends HTMLElement {
         alert("Sorry, failed to load the music file.\nTry another browser.");
         dispatchTypedEvent(this, "music-player:fail-loading", { id });
         break;
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         dispatchTypedEvent(this, "music-player:fail-loading", { id });
         break;
       default:
@@ -196,7 +196,11 @@ export class MusicPlayerElement extends HTMLElement {
 
   #applyVolume(settings: Music["settings"]) {
     if (!this.#loadedMusic) return;
-    this.#audioPlayer.volume = settings.volume;
+    const result = this.#audioPlayer.setVolume(settings.volume);
+    if (result.type === "unavailable") {
+      console.error(`audio player is unavailable: ${result.reason}`);
+      return;
+    }
     this.#volumeControl.volume = settings.volume;
     this.#loadedMusic.settings = settings;
     MusicSettingsStorage.upsert(this.#loadedMusic.id, settings);
@@ -216,7 +220,11 @@ export class MusicPlayerElement extends HTMLElement {
 
   #applyTempo(settings: Music["settings"]) {
     if (!this.#loadedMusic) return;
-    this.#audioPlayer.tempo = settings.tempo;
+    const result = this.#audioPlayer.setTempo(settings.tempo);
+    if (result.type === "unavailable") {
+      console.error(`audio player is unavailable: ${result.reason}`);
+      return;
+    }
     this.#tempoControl.tempo = settings.tempo;
     this.#loadedMusic.settings = settings;
     MusicSettingsStorage.upsert(this.#loadedMusic.id, settings);
@@ -230,8 +238,8 @@ export class MusicPlayerElement extends HTMLElement {
         dispatchTypedEvent(this, "music-player:play", { music: this.#loadedMusic });
         this.#renderForPlay();
         break;
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         break;
       default:
         result satisfies never;
@@ -252,8 +260,8 @@ export class MusicPlayerElement extends HTMLElement {
         dispatchTypedEvent(this, "music-player:pause", { music: this.#loadedMusic });
         this.#renderForPause();
         break;
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         break;
       default:
         result satisfies never;
@@ -276,8 +284,8 @@ export class MusicPlayerElement extends HTMLElement {
         this.#renderForTogglePlaying(result.current);
         break;
       }
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         break;
       default:
         result satisfies never;
@@ -313,8 +321,8 @@ export class MusicPlayerElement extends HTMLElement {
       case "success":
         this.#playControl.time = this.#audioPlayer.currentTime ?? 0;
         break;
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         break;
       default:
         result satisfies never;
@@ -328,8 +336,8 @@ export class MusicPlayerElement extends HTMLElement {
       case "success":
         this.#volumeControl.muted = result.current === "muted";
         break;
-      case "unsupported":
-        console.error("unsupported operation");
+      case "unavailable":
+        console.error(`audio player is unavailable: ${result.reason}`);
         break;
       default:
         result satisfies never;
