@@ -53,13 +53,14 @@ export class PlayControlElement extends HTMLElement {
     this.#durationDisplay.textContent = text;
   }
 
-  set state(state: "playing" | "paused") {
+  set state(state: "playing" | "paused" | "interrupted") {
     switch (state) {
       case "playing":
         this.#playIcon.hidden = true;
         this.#pauseIcon.hidden = false;
         break;
       case "paused":
+      case "interrupted":
         this.#playIcon.hidden = false;
         this.#pauseIcon.hidden = true;
         break;

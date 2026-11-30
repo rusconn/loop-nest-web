@@ -12,7 +12,7 @@ export class MediaSessionElement extends HTMLElement {
     return navigator.mediaSession;
   }
 
-  syncPlaybackState(state: Exclude<MediaSessionPlaybackState, "none">) {
+  syncPlaybackState(state: Exclude<MediaSessionPlaybackState, "none"> | "interrupted") {
     this.#syncing = this.#syncing.then(
       async () => await this.#applyPlaybackState(state),
       async () => await this.#applyPlaybackState(state),
@@ -20,8 +20,9 @@ export class MediaSessionElement extends HTMLElement {
     return this.#syncing;
   }
 
-  async #applyPlaybackState(state: Exclude<MediaSessionPlaybackState, "none">) {
-    switch (state) {
+  async #applyPlaybackState(state: Exclude<MediaSessionPlaybackState, "none"> | "interrupted") {
+    const mediaSessionState = state === "interrupted" ? "paused" : state;
+    switch (mediaSessionState) {
       case "playing":
         await this.#audio.play();
         break;
@@ -29,10 +30,10 @@ export class MediaSessionElement extends HTMLElement {
         this.#audio.pause();
         break;
       default:
-        state satisfies never;
+        mediaSessionState satisfies never;
     }
     if (this.#mediaSession) {
-      this.#mediaSession.playbackState = state;
+      this.#mediaSession.playbackState = mediaSessionState;
     }
   }
 

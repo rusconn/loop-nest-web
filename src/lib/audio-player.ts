@@ -8,7 +8,7 @@ export type AudioPlayerEventMap = {
   "entire-loop": CustomEvent<{}>;
 };
 
-export type PlaybackState = "playing" | "paused";
+export type PlaybackState = "playing" | "paused" | "interrupted";
 
 export type LoadOptions = {
   tempo?: number;
@@ -258,9 +258,23 @@ export class AudioPlayer extends EventTarget {
         this.#dispatchPlaybackState("playing");
         return { type: "success" };
       case "suspended":
-        await nodes.context.resume();
-        this.#dispatchPlaybackState("playing");
-        return { type: "success" };
+        try {
+          await nodes.context.resume();
+          this.#dispatchPlaybackState("playing");
+          return { type: "success" };
+        } catch {
+          this.#dispatchPlaybackState("paused");
+          return { type: "unavailable", reason: "invalid-state" };
+        }
+      case "interrupted":
+        try {
+          await nodes.context.resume();
+          this.#dispatchPlaybackState("playing");
+          return { type: "success" };
+        } catch {
+          this.#dispatchPlaybackState("interrupted");
+          return { type: "unavailable", reason: "invalid-state" };
+        }
       default:
         return { type: "unavailable", reason: "invalid-state" };
     }
@@ -277,6 +291,7 @@ export class AudioPlayer extends EventTarget {
     }
     switch (nodes.context.state) {
       case "suspended":
+      case "interrupted":
         this.#dispatchPlaybackState("paused");
         return { type: "success" };
       case "running":
@@ -304,9 +319,23 @@ export class AudioPlayer extends EventTarget {
         this.#dispatchPlaybackState("paused");
         return { type: "success", current: "paused" };
       case "suspended":
-        await nodes.context.resume();
-        this.#dispatchPlaybackState("playing");
-        return { type: "success", current: "playing" };
+        try {
+          await nodes.context.resume();
+          this.#dispatchPlaybackState("playing");
+          return { type: "success", current: "playing" };
+        } catch {
+          this.#dispatchPlaybackState("paused");
+          return { type: "unavailable", reason: "invalid-state" };
+        }
+      case "interrupted":
+        try {
+          await nodes.context.resume();
+          this.#dispatchPlaybackState("playing");
+          return { type: "success", current: "playing" };
+        } catch {
+          this.#dispatchPlaybackState("interrupted");
+          return { type: "unavailable", reason: "invalid-state" };
+        }
       default:
         return { type: "unavailable", reason: "invalid-state" };
     }

@@ -329,6 +329,9 @@ export class MusicPlayerElement extends HTMLElement {
         dispatchTypedEvent(this, "music-player:play", { music: this.#loadedMusic });
         this.#renderForPlay();
         break;
+      case "interrupted":
+        this.#renderForPause();
+        break;
       default:
         state satisfies never;
     }
