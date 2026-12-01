@@ -453,6 +453,38 @@ export class AudioPlayer extends EventTarget {
       current: this.#muted ? "muted" : "unmuted",
     };
   }
+
+  dispose(): void {
+    if (this.#_sourceNode) {
+      this.#_sourceNode.onended = null;
+      try {
+        this.#_sourceNode.stop();
+      } catch {}
+      this.#_sourceNode.disconnect();
+      this.#_sourceNode = undefined;
+    }
+
+    if (this.#_gainNode) {
+      this.#_gainNode.disconnect();
+      this.#_gainNode = undefined;
+    }
+
+    if (this.#_muteNode) {
+      this.#_muteNode.disconnect();
+      this.#_muteNode = undefined;
+    }
+
+    if (this.#_context) {
+      const ctx = this.#_context;
+      this.#_context = undefined;
+
+      if (ctx.state !== "closed") {
+        ctx.close().catch((err) => {
+          console.error("AudioContext close error:", err);
+        });
+      }
+    }
+  }
 }
 
 type ValidatedLoop = boolean | { start: number; end: number };

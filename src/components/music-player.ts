@@ -42,11 +42,13 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   #setupAudioPlayer() {
-    this.#audioPlayer.addEventListener("playback-state", (e) => {
-      const ev = e as AudioPlayerEventMap["playback-state"];
-      this.#renderPlaybackState(ev.detail.state);
-    });
+    this.#audioPlayer.addEventListener("playback-state", this.#onPlaybackState);
   }
+
+  #onPlaybackState = (e: Event) => {
+    const ev = e as AudioPlayerEventMap["playback-state"];
+    this.#renderPlaybackState(ev.detail.state);
+  };
 
   #setupMediaSession() {
     this.#mediaSession = this.querySelector("media-session")!;
@@ -128,6 +130,12 @@ export class MusicPlayerElement extends HTMLElement {
 
   disconnectedCallback() {
     this.#unsetShortcutKey();
+    this.#teardownAudioPlayer();
+  }
+
+  #teardownAudioPlayer() {
+    this.#audioPlayer.removeEventListener("playback-state", this.#onPlaybackState);
+    this.#audioPlayer.dispose();
   }
 
   #unsetShortcutKey() {
