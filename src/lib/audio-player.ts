@@ -412,10 +412,9 @@ export class AudioPlayer extends EventTarget {
     switch (args.type) {
       case "load": {
         offset = 0;
-        const { buffer, tempo, volume, loop } = args;
+        const { buffer, tempo, loop } = args;
         newSource.buffer = buffer;
         newSource.playbackRate.value = tempo;
-        this.#_gainNode.gain.value = volume;
         newSource.loop = Boolean(loop);
         if (!loop) {
           newSource.onended = () => {
@@ -452,15 +451,22 @@ export class AudioPlayer extends EventTarget {
         args satisfies never;
     }
 
-    this.#_sourceNode = newSource;
-    this.#_sourceNode.connect(this.#_gainNode);
-    this.#_sourceNode.start(0, offset);
-
     if (oldSource) {
       oldSource.onended = null;
+      try {
+        oldSource.stop();
+      } catch {}
       oldSource.disconnect();
       oldSource.buffer = null;
     }
+
+    if (args.type === "load") {
+      this.#_gainNode.gain.value = args.volume;
+    }
+
+    this.#_sourceNode = newSource;
+    this.#_sourceNode.connect(this.#_gainNode);
+    this.#_sourceNode.start(0, offset);
   }
 
   toggleMute(): ToggleMuteResult {
