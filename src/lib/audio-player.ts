@@ -1,6 +1,5 @@
 import { clamp } from "./math";
 import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "./type-guard";
-import { dispatchTypedEvent } from "../utils/event";
 
 export type AudioPlayerEventMap = {
   "playback-state": CustomEvent<{ state: PlaybackState }>;
@@ -190,7 +189,14 @@ export class AudioPlayer extends EventTarget {
   }
 
   #dispatchPlaybackState(state: PlaybackState) {
-    dispatchTypedEvent(this, "playback-state", { state });
+    this.#emit("playback-state", { state });
+  }
+
+  #emit<Type extends keyof AudioPlayerEventMap>(
+    type: Type,
+    detail: AudioPlayerEventMap[Type] extends CustomEvent<infer Detail> ? Detail : never,
+  ) {
+    this.dispatchEvent(new CustomEvent(type, { detail }));
   }
 
   #dispatchContextState(state: AudioContextState) {
@@ -414,7 +420,7 @@ export class AudioPlayer extends EventTarget {
         if (!loop) {
           newSource.onended = () => {
             this.#dispatchPlaybackState("paused");
-            dispatchTypedEvent(this, "end", {});
+            this.#emit("end", {});
           };
         }
         if (typeof loop === "object") {
@@ -422,7 +428,7 @@ export class AudioPlayer extends EventTarget {
           newSource.loopEnd = loop.end;
           newSource.onended = async () => {
             await this.seekTo(0);
-            dispatchTypedEvent(this, "entire-loop", {});
+            this.#emit("entire-loop", {});
           };
         }
         break;
