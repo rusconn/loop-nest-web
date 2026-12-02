@@ -83,6 +83,11 @@ export class AudioPlayer extends EventTarget {
         .connect(mute)
         .connect(context.destination);
 
+      // set after suspend() so initialization does not dispatch "paused"
+      context.onstatechange = () => {
+        this.#dispatchContextState(context.state);
+      };
+
       this.#_context = context;
       this.#_gainNode = gain;
       this.#_muteNode = mute;
@@ -188,6 +193,25 @@ export class AudioPlayer extends EventTarget {
     dispatchTypedEvent(this, "playback-state", { state });
   }
 
+  #dispatchContextState(state: AudioContextState) {
+    switch (state) {
+      case "running":
+        this.#dispatchPlaybackState("playing");
+        break;
+      case "suspended":
+        this.#dispatchPlaybackState("paused");
+        break;
+      case "interrupted":
+        this.#dispatchPlaybackState("interrupted");
+        break;
+      case "closed":
+        // no corresponding PlaybackState
+        break;
+      default:
+        state satisfies never;
+    }
+  }
+
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
     const validatedOptions = parseLoadOptions(options);
 
@@ -255,24 +279,19 @@ export class AudioPlayer extends EventTarget {
 
     switch (nodes.context.state) {
       case "running":
-        this.#dispatchPlaybackState("playing");
         return { type: "success" };
       case "suspended":
         try {
           await nodes.context.resume();
-          this.#dispatchPlaybackState("playing");
           return { type: "success" };
         } catch {
-          this.#dispatchPlaybackState("paused");
           return { type: "unavailable", reason: "invalid-state" };
         }
       case "interrupted":
         try {
           await nodes.context.resume();
-          this.#dispatchPlaybackState("playing");
           return { type: "success" };
         } catch {
-          this.#dispatchPlaybackState("interrupted");
           return { type: "unavailable", reason: "invalid-state" };
         }
       default:
@@ -292,11 +311,9 @@ export class AudioPlayer extends EventTarget {
     switch (nodes.context.state) {
       case "suspended":
       case "interrupted":
-        this.#dispatchPlaybackState("paused");
         return { type: "success" };
       case "running":
         await nodes.context.suspend();
-        this.#dispatchPlaybackState("paused");
         return { type: "success" };
       default:
         return { type: "unavailable", reason: "invalid-state" };
@@ -316,24 +333,19 @@ export class AudioPlayer extends EventTarget {
     switch (nodes.context.state) {
       case "running":
         await nodes.context.suspend();
-        this.#dispatchPlaybackState("paused");
         return { type: "success", current: "paused" };
       case "suspended":
         try {
           await nodes.context.resume();
-          this.#dispatchPlaybackState("playing");
           return { type: "success", current: "playing" };
         } catch {
-          this.#dispatchPlaybackState("paused");
           return { type: "unavailable", reason: "invalid-state" };
         }
       case "interrupted":
         try {
           await nodes.context.resume();
-          this.#dispatchPlaybackState("playing");
           return { type: "success", current: "playing" };
         } catch {
-          this.#dispatchPlaybackState("interrupted");
           return { type: "unavailable", reason: "invalid-state" };
         }
       default:
@@ -477,6 +489,7 @@ export class AudioPlayer extends EventTarget {
     if (this.#_context) {
       const ctx = this.#_context;
       this.#_context = undefined;
+      ctx.onstatechange = null;
 
       if (ctx.state !== "closed") {
         ctx.close().catch((err) => {
