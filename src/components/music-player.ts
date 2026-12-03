@@ -22,7 +22,7 @@ export class MusicPlayerElement extends HTMLElement {
   #controlsFieldset!: HTMLFieldSetElement;
   #shortcutKey!: ShortcutKeyHandler;
 
-  #audioPlayer = new AudioPlayer();
+  #audioPlayer!: AudioPlayer;
   #loadedMusic: Music | undefined;
   #updateDisplayRequestId = 0;
   #framesUntilUpdate = 0;
@@ -39,6 +39,7 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   #setupAudioPlayer() {
+    this.#audioPlayer = new AudioPlayer();
     this.#audioPlayer.addEventListener(
       "audio-player:playbackstatechange",
       this.#onPlaybackStateChange,
