@@ -259,6 +259,12 @@ export class AudioPlayer extends EventTarget {
     }
   }
 
+  /**
+   * Loads audio data for playback.
+   *
+   * The given `audio` buffer is consumed by `decodeAudioData` (detached),
+   * so the caller must not reuse it after this call.
+   */
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
     const validatedOptions = parseLoadOptions(options);
 
