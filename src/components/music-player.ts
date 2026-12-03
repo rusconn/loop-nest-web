@@ -45,9 +45,8 @@ export class MusicPlayerElement extends HTMLElement {
     this.#audioPlayer.addEventListener("playback-state", this.#onPlaybackState);
   }
 
-  #onPlaybackState = (e: Event) => {
-    const ev = e as AudioPlayerEventMap["playback-state"];
-    this.#renderPlaybackState(ev.detail.state);
+  #onPlaybackState = (e: AudioPlayerEventMap["playback-state"]) => {
+    this.#renderPlaybackState(e.detail.state);
   };
 
   #setupMediaSession() {

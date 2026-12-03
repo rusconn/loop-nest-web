@@ -10,7 +10,6 @@ import type {
 } from "../components/music-player/_helpers/shortcut-key-handler";
 import type { Music } from "../domain/music";
 import type { MusicHandle } from "../domain/music-handle";
-import type { AudioPlayer, AudioPlayerEventMap } from "../lib/audio-player";
 import type { TypedEvent } from "../utils/types";
 
 // EventMapの各エントリをTypedEventに変換する
@@ -94,10 +93,10 @@ declare global {
     "volume-control": VolumeControlElement;
   }
 
-  interface GlobalEventHandlersEventMap
-    extends
-      ToTypedEventMap<ShortcutKeyHandler, ShortcutKeyHandlerEventMap>,
-      ToTypedEventMap<AudioPlayer, AudioPlayerEventMap> {
+  interface GlobalEventHandlersEventMap extends ToTypedEventMap<
+    ShortcutKeyHandler,
+    ShortcutKeyHandlerEventMap
+  > {
     "music-uploader:upload-files": MusicUploaderEvent<UploadFilesDetail>;
     "music-list:select": MusicListEvent<SelectDetail>;
     "music-player:play": MusicPlayerEvent<PlayDetail>;
