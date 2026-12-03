@@ -391,7 +391,7 @@ export class MusicPlayerElement extends HTMLElement {
     const { metadata, settings } = music;
     const { format } = metadata;
 
-    this.#playControl.duration = format.duration;
+    this.#playControl.duration = this.#audioPlayer.duration ?? format.duration;
     this.#playControl.time = 0;
     this.#volumeControl.volume = settings.volume;
     this.#tempoControl.tempo = settings.tempo;
@@ -401,7 +401,7 @@ export class MusicPlayerElement extends HTMLElement {
   #loadToMediaSession(music: Pick<Music, "metadata" | "settings">) {
     this.#mediaSession.loadMetadata(music.metadata.common);
     this.#mediaSession.syncPositionState({
-      duration: music.metadata.format.duration,
+      duration: this.#audioPlayer.duration ?? music.metadata.format.duration,
       position: 0,
       playbackRate: music.settings.tempo,
     });
@@ -412,7 +412,7 @@ export class MusicPlayerElement extends HTMLElement {
 
     const { metadata, settings } = this.#loadedMusic;
     this.#mediaSession.syncPositionState({
-      duration: metadata.format.duration,
+      duration: this.#audioPlayer.duration ?? metadata.format.duration,
       position: this.#audioPlayer.currentTime ?? 0,
       playbackRate: settings.tempo,
     });
