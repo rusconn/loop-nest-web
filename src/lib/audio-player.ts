@@ -24,7 +24,7 @@ export type LoadOptions = {
 
 export type LoadResult =
   | { type: "success" } //
-  | { type: "failed"; cause: DOMException }
+  | { type: "failed"; cause: DOMException | RangeError }
   | UnavailableResult;
 
 type PlayResult =
@@ -63,6 +63,14 @@ type AudioNodes = {
   mute: GainNode;
 };
 
+/**
+ * A generic audio player.
+ *
+ * Error handling contract:
+ * - Invalid arguments throw a RangeError, and are validated before any state checks.
+ * - Failures depending on the player's state are returned as Result values (`unavailable`).
+ * - Failures depending on the audio data are returned as Result values (`failed`).
+ */
 export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
@@ -273,6 +281,9 @@ export class AudioPlayer extends EventTarget {
    *
    * The given `audio` buffer is consumed by `decodeAudioData` (detached),
    * so the caller must not reuse it after this call.
+   *
+   * Returns a `failed` result if the data cannot be decoded,
+   * or if `loop.start` is not less than the audio duration.
    */
   async load(audio: ArrayBuffer, options: LoadOptions): Promise<LoadResult> {
     const validatedOptions = parseLoadOptions(options);
@@ -317,7 +328,7 @@ export class AudioPlayer extends EventTarget {
         loop = resolveLoopForBuffer(options.loop, buffer.duration);
       } catch (e) {
         gain.gain.value = prevVolume;
-        if (e instanceof DOMException) {
+        if (e instanceof DOMException || e instanceof RangeError) {
           return { type: "failed", cause: e };
         }
         throw e;
