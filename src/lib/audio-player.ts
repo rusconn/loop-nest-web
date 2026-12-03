@@ -75,6 +75,7 @@ export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
   #volume = 1;
+  #ended = false;
   #disposed = false;
 
   // basically, use #nodes()
@@ -130,6 +131,10 @@ export class AudioPlayer extends EventTarget {
     const nodes = this.#nodes;
     if (!nodes) return;
 
+    if (this.#ended) {
+      return this.#audioDuration;
+    }
+
     const currentTime = this.#accElapsedTime + this.#intervalElapsedTime(nodes);
 
     if (nodes.source.loop && nodes.source.loopEnd > 0) {
@@ -138,8 +143,14 @@ export class AudioPlayer extends EventTarget {
         const loopDuration = nodes.source.loopEnd - nodes.source.loopStart;
         return ((currentTime - introDuration) % loopDuration) + introDuration;
       }
-    } else if (this.#audioDuration > 0 && currentTime >= this.#audioDuration) {
-      return currentTime % this.#audioDuration;
+    } else if (nodes.source.loop) {
+      // whole-track loop: wrap around
+      if (this.#audioDuration > 0 && currentTime >= this.#audioDuration) {
+        return currentTime % this.#audioDuration;
+      }
+    } else if (currentTime >= this.#audioDuration) {
+      // not looping: clamp at the end
+      return this.#audioDuration;
     }
 
     return currentTime;
@@ -165,6 +176,10 @@ export class AudioPlayer extends EventTarget {
 
   get muted() {
     return this.#muted;
+  }
+
+  get ended() {
+    return this.#ended;
   }
 
   addEventListener<K extends keyof AudioPlayerEventMap>(
@@ -367,6 +382,7 @@ export class AudioPlayer extends EventTarget {
         volume: options.volume,
         loop,
       });
+      this.#ended = false;
       this.#audioDuration = buffer.duration;
       this.#setTimeBase(0, context);
 
@@ -384,6 +400,11 @@ export class AudioPlayer extends EventTarget {
     const nodes = this.#nodes;
     if (!nodes) {
       return { type: "unavailable", reason: "not-ready" };
+    }
+
+    if (this.#ended) {
+      // an ended source cannot be restarted; recreate it from the beginning
+      await this.#seekTo(0, nodes.context);
     }
 
     switch (nodes.context.state) {
@@ -437,6 +458,12 @@ export class AudioPlayer extends EventTarget {
     const nodes = this.#nodes;
     if (!nodes) {
       return { type: "unavailable", reason: "not-ready" };
+    }
+
+    if (this.#ended) {
+      // toggling an ended player means playing from the beginning
+      const result = await this.play();
+      return result.type === "success" ? { type: "success", current: "playing" } : result;
     }
 
     switch (nodes.context.state) {
@@ -498,8 +525,21 @@ export class AudioPlayer extends EventTarget {
   }
 
   async #seekTo(offset: number, context: AudioContext): Promise<SeekResult> {
+    if (this.#ended && offset >= this.#audioDuration) {
+      // already at the end; nothing to play
+      return { type: "success" };
+    }
+
+    const wasEnded = this.#ended;
     this.#recreateSourceNode({ type: "seek", offset });
     this.#setTimeBase(offset, context);
+    this.#ended = false;
+
+    if (wasEnded && context.state === "running") {
+      // the recreated source starts playing, but the context state does not change
+      this.#dispatchPlaybackState("playing");
+    }
+
     return { type: "success" };
   }
 
@@ -521,6 +561,7 @@ export class AudioPlayer extends EventTarget {
         newSource.loop = Boolean(loop);
         if (!loop) {
           newSource.onended = () => {
+            this.#ended = true;
             this.#dispatchPlaybackState("paused");
             this.#emit("audio-player:ended", {});
           };
