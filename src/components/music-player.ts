@@ -39,10 +39,13 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   #setupAudioPlayer() {
-    this.#audioPlayer.addEventListener("playback-state", this.#onPlaybackState);
+    this.#audioPlayer.addEventListener(
+      "audio-player:playbackstatechange",
+      this.#onPlaybackStateChange,
+    );
   }
 
-  #onPlaybackState = (e: AudioPlayerEventMap["playback-state"]) => {
+  #onPlaybackStateChange = (e: AudioPlayerEventMap["audio-player:playbackstatechange"]) => {
     this.#renderPlaybackState(e.detail.state);
   };
 
@@ -127,7 +130,10 @@ export class MusicPlayerElement extends HTMLElement {
   }
 
   #teardownAudioPlayer() {
-    this.#audioPlayer.removeEventListener("playback-state", this.#onPlaybackState);
+    this.#audioPlayer.removeEventListener(
+      "audio-player:playbackstatechange",
+      this.#onPlaybackStateChange,
+    );
     this.#audioPlayer.dispose();
   }
 

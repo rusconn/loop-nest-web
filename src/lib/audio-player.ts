@@ -2,9 +2,14 @@ import { clamp } from "./math";
 import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "./type-guard";
 
 export type AudioPlayerEventMap = {
-  "playback-state": CustomEvent<{ state: PlaybackState }>;
-  end: CustomEvent<{}>;
-  "entire-loop": CustomEvent<{}>;
+  /** dispatched when the playback state changes */
+  "audio-player:playbackstatechange": CustomEvent<{ state: PlaybackState }>;
+
+  /** dispatched when playback reaches the end of the audio */
+  "audio-player:ended": CustomEvent<{}>;
+
+  /** dispatched when a partially looping audio plays to the end and restarts from the beginning */
+  "audio-player:looped": CustomEvent<{}>;
 };
 
 export type PlaybackState = "playing" | "paused" | "interrupted";
@@ -225,7 +230,7 @@ export class AudioPlayer extends EventTarget {
   }
 
   #dispatchPlaybackState(state: PlaybackState) {
-    this.#emit("playback-state", { state });
+    this.#emit("audio-player:playbackstatechange", { state });
   }
 
   #emit<Type extends keyof AudioPlayerEventMap>(
@@ -455,7 +460,7 @@ export class AudioPlayer extends EventTarget {
         if (!loop) {
           newSource.onended = () => {
             this.#dispatchPlaybackState("paused");
-            this.#emit("end", {});
+            this.#emit("audio-player:ended", {});
           };
         }
         if (typeof loop === "object") {
@@ -463,7 +468,7 @@ export class AudioPlayer extends EventTarget {
           newSource.loopEnd = loop.end;
           newSource.onended = async () => {
             await this.seekTo(0);
-            this.#emit("entire-loop", {});
+            this.#emit("audio-player:looped", {});
           };
         }
         break;
