@@ -1,6 +1,8 @@
 import { clamp } from "./math";
 import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "./type-guard";
 
+const GAIN_SMOOTHING_TIME_SEC = 0.03;
+
 export type AudioPlayerEventMap = {
   /** dispatched when the playback state changes */
   "audio-player:playbackstatechange": CustomEvent<{ state: PlaybackState }>;
@@ -64,6 +66,7 @@ type AudioNodes = {
 export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
+  #volume = 1;
   #disposed = false;
 
   // basically, use #nodes()
@@ -182,7 +185,8 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    nodes.gain.gain.value = value;
+    this.#volume = value;
+    nodes.gain.gain.setTargetAtTime(value, nodes.context.currentTime, GAIN_SMOOTHING_TIME_SEC);
     return { type: "success" };
   }
 
@@ -214,7 +218,11 @@ export class AudioPlayer extends EventTarget {
     }
 
     this.#muted = muted;
-    nodes.mute.gain.value = Number(!muted);
+    nodes.mute.gain.setTargetAtTime(
+      Number(!muted),
+      nodes.context.currentTime,
+      GAIN_SMOOTHING_TIME_SEC,
+    );
     return { type: "success" };
   }
 
@@ -298,7 +306,7 @@ export class AudioPlayer extends EventTarget {
       if (!context || !gain) {
         throw new Error("bug");
       }
-      const prevVolume = gain.gain.value;
+      const prevVolume = this.#volume;
       gain.gain.value = 0;
 
       let buffer: AudioBuffer;
@@ -523,6 +531,7 @@ export class AudioPlayer extends EventTarget {
     }
 
     if (args.type === "load") {
+      this.#volume = args.volume;
       this.#_gainNode.gain.value = args.volume;
     }
 

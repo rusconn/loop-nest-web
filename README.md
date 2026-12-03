@@ -18,5 +18,4 @@ This player is primarily designed for PC game music. It addresses the issue wher
 ## Known issues
 
 - Music playback starts slowly
-- Sometimes there is a pop noise
 - Seek bar and current time display sometimes bugs
