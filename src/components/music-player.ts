@@ -7,10 +7,7 @@ import {
   type PlaybackState,
 } from "../lib/audio-player";
 import { MusicSettingsStorage } from "../storage/music/settings";
-import {
-  ShortcutKeyHandler,
-  type ShortcutKeyHandlerEventMap,
-} from "./music-player/_helpers/shortcut-key-handler";
+import { ShortcutKeyHandler } from "./music-player/_helpers/shortcut-key-handler";
 import type { MediaSessionElement } from "./music-player/media-session";
 import type { PlayControlElement } from "./music-player/play-control";
 import type { VolumeControlElement } from "./music-player/volume-control";
@@ -113,16 +110,13 @@ export class MusicPlayerElement extends HTMLElement {
       this.toggleMute();
     });
     this.#shortcutKey.addEventListener("shortcut-key-handler:seek", async (e) => {
-      const ev = e as ShortcutKeyHandlerEventMap["shortcut-key-handler:seek"];
-      await this.seekBy(ev.detail.delta);
+      await this.seekBy(e.detail.delta);
     });
     this.#shortcutKey.addEventListener("shortcut-key-handler:change-volume", (e) => {
-      const ev = e as ShortcutKeyHandlerEventMap["shortcut-key-handler:change-volume"];
-      this.changeVolume(ev.detail.delta);
+      this.changeVolume(e.detail.delta);
     });
     this.#shortcutKey.addEventListener("shortcut-key-handler:change-tempo", (e) => {
-      const ev = e as ShortcutKeyHandlerEventMap["shortcut-key-handler:change-tempo"];
-      this.changeTempo(ev.detail.delta);
+      this.changeTempo(e.detail.delta);
     });
     this.#shortcutKey.register();
   }

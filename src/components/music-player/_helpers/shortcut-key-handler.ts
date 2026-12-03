@@ -1,5 +1,4 @@
 import { Shortcut } from "./shortcut";
-import { dispatchTypedEvent } from "../../../utils/event";
 
 export type ShortcutKeyHandlerEventMap = {
   "shortcut-key-handler:toggle-playing": CustomEvent<{}>;
@@ -10,6 +9,49 @@ export type ShortcutKeyHandlerEventMap = {
 };
 
 export class ShortcutKeyHandler extends EventTarget {
+  addEventListener<K extends keyof ShortcutKeyHandlerEventMap>(
+    type: K,
+    listener: (event: ShortcutKeyHandlerEventMap[K]) => void,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ): void {
+    super.addEventListener(type, listener, options);
+  }
+
+  removeEventListener<K extends keyof ShortcutKeyHandlerEventMap>(
+    type: K,
+    listener: (event: ShortcutKeyHandlerEventMap[K]) => void,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | EventListenerOptions,
+  ): void {
+    super.removeEventListener(type, listener, options);
+  }
+
+  #emit<Type extends keyof ShortcutKeyHandlerEventMap>(
+    type: Type,
+    detail: ShortcutKeyHandlerEventMap[Type] extends CustomEvent<infer Detail> ? Detail : never,
+  ) {
+    this.dispatchEvent(new CustomEvent(type, { detail }));
+  }
+
   register() {
     document.addEventListener("keydown", this.#handleShortcutKeyDown);
   }
@@ -29,28 +71,28 @@ export class ShortcutKeyHandler extends EventTarget {
 
     switch (shortcut) {
       case "toggle-playing":
-        dispatchTypedEvent(this, "shortcut-key-handler:toggle-playing", {});
+        this.#emit("shortcut-key-handler:toggle-playing", {});
         break;
       case "toggle-mute":
-        dispatchTypedEvent(this, "shortcut-key-handler:toggle-mute", {});
+        this.#emit("shortcut-key-handler:toggle-mute", {});
         break;
       case "seek-backward":
-        dispatchTypedEvent(this, "shortcut-key-handler:seek", { delta: -5 });
+        this.#emit("shortcut-key-handler:seek", { delta: -5 });
         break;
       case "seek-forward":
-        dispatchTypedEvent(this, "shortcut-key-handler:seek", { delta: 5 });
+        this.#emit("shortcut-key-handler:seek", { delta: 5 });
         break;
       case "down-volume":
-        dispatchTypedEvent(this, "shortcut-key-handler:change-volume", { delta: -0.05 });
+        this.#emit("shortcut-key-handler:change-volume", { delta: -0.05 });
         break;
       case "up-volume":
-        dispatchTypedEvent(this, "shortcut-key-handler:change-volume", { delta: 0.05 });
+        this.#emit("shortcut-key-handler:change-volume", { delta: 0.05 });
         break;
       case "down-tempo":
-        dispatchTypedEvent(this, "shortcut-key-handler:change-tempo", { delta: -0.01 });
+        this.#emit("shortcut-key-handler:change-tempo", { delta: -0.01 });
         break;
       case "up-tempo":
-        dispatchTypedEvent(this, "shortcut-key-handler:change-tempo", { delta: 0.01 });
+        this.#emit("shortcut-key-handler:change-tempo", { delta: 0.01 });
         break;
       default:
         shortcut satisfies never;
