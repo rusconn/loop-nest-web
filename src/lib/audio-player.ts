@@ -64,6 +64,7 @@ type AudioNodes = {
 export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
+  #disposed = false;
 
   // basically, use #nodes()
   #_context: AudioContext | undefined;
@@ -276,10 +277,20 @@ export class AudioPlayer extends EventTarget {
   }
 
   async #load(audio: ArrayBuffer, options: ValidatedLoadOptions): Promise<LoadResult> {
+    if (this.#disposed) {
+      return { type: "unavailable", reason: "invalid-state" };
+    }
+
     this.#loading = true;
     try {
       if (!this.#_context || !this.#_gainNode) {
         await this.#init();
+      }
+
+      if (this.#disposed) {
+        // disposed while initializing; release the initialized resources
+        this.dispose();
+        return { type: "unavailable", reason: "invalid-state" };
       }
 
       const context = this.#_context;
@@ -302,6 +313,10 @@ export class AudioPlayer extends EventTarget {
           return { type: "failed", cause: e };
         }
         throw e;
+      }
+
+      if (this.#disposed) {
+        return { type: "unavailable", reason: "invalid-state" };
       }
 
       this.#recreateSourceNode({
@@ -525,7 +540,14 @@ export class AudioPlayer extends EventTarget {
     };
   }
 
+  /**
+   * Disposes the player and releases its resources.
+   *
+   * The player must not be used after this call.
+   */
   dispose(): void {
+    this.#disposed = true;
+
     if (this.#_sourceNode) {
       this.#_sourceNode.onended = null;
       try {
