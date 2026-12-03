@@ -14,8 +14,13 @@ This player is primarily designed for PC game music. It addresses the issue wher
 - Automatic saving of:
   - Volume level
   - Playback tempo
+- Control music playing from OS
 
 ## Known issues
 
 - Music playback starts slowly
-- Seek bar and current time display sometimes bugs
+- Memory usage is proportional to the length of the music
+- Noise may be heard when resuming playback or switching tracks in some browsers (e.g. Safari, Chrome on Android)
+  - [WebKit Bug 333954](https://bugs.webkit.org/show_bug.cgi?id=333954)
+- non-Chromium browsers can't control music playing from OS
+  - [Let an audible AudioContext activate a media session](https://github.com/w3c/mediasession/pull/381)
