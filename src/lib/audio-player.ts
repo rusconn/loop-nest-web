@@ -23,27 +23,27 @@ export type LoadOptions = {
 };
 
 export type LoadResult =
-  | { type: "success" } //
+  | { type: "success"; duration: number } //
   | { type: "failed"; cause: DOMException | RangeError }
   | UnavailableResult;
 
-type PlayResult =
+export type PlayResult =
   | { type: "success" } //
   | UnavailableResult;
 
-type PauseResult =
+export type PauseResult =
   | { type: "success" } //
   | UnavailableResult;
 
-type TogglePlayingResult =
+export type TogglePlayingResult =
   | { type: "success"; current: "playing" | "paused" } //
   | UnavailableResult;
 
-type SeekResult =
+export type SeekResult =
   | { type: "success" } //
   | UnavailableResult;
 
-type ToggleMuteResult =
+export type ToggleMuteResult =
   | { type: "success"; current: "muted" | "unmuted" } //
   | UnavailableResult;
 
@@ -52,7 +52,7 @@ export type UnavailableResult = {
   reason: "loading" | "not-ready" | "invalid-state";
 };
 
-type SettingResult =
+export type SettingResult =
   | { type: "success" } //
   | UnavailableResult;
 
@@ -143,6 +143,28 @@ export class AudioPlayer extends EventTarget {
     }
 
     return currentTime;
+  }
+
+  get duration() {
+    const nodes = this.#nodes;
+    if (!nodes) return;
+
+    return this.#audioDuration;
+  }
+
+  get volume() {
+    return this.#volume;
+  }
+
+  get tempo() {
+    const nodes = this.#nodes;
+    if (!nodes) return;
+
+    return nodes.source.playbackRate.value;
+  }
+
+  get muted() {
+    return this.#muted;
   }
 
   addEventListener<K extends keyof AudioPlayerEventMap>(
@@ -348,7 +370,7 @@ export class AudioPlayer extends EventTarget {
       this.#audioDuration = buffer.duration;
       this.#setTimeBase(0, context);
 
-      return { type: "success" };
+      return { type: "success", duration: buffer.duration };
     } finally {
       this.#loading = false;
     }
