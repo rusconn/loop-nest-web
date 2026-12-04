@@ -22,8 +22,8 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^\/$/],
       },
       manifest: {
-        name: "LoopNest",
-        short_name: "LoopNest",
+        name: "LoopNest Web",
+        short_name: "LoopNest Web",
         start_url: "/",
         display: "standalone",
         orientation: "portrait",
