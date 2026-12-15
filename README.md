@@ -5,6 +5,8 @@ Inspired by [LoopMusicPlayer-Web](https://github.com/Mr-Ojii/LoopMusicPlayer-Web
 
 This player is primarily designed for PC game music. It addresses the issue where music files from games sound different when played in standard players compared to in-game playback.
 
+This is the web version of [LoopNest](https://github.com/rusconn/loop-nest), a native desktop app. The web version is handy for trying LoopNest out or for use on mobile, but the native version is recommended for everyday use on a PC: it starts playback instantly and uses far less memory.
+
 ## Features
 
 - Looping
