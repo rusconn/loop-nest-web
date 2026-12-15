@@ -1,12 +1,12 @@
 import type { Tagged } from "type-fest";
 
 import { isRecord } from "../../lib/type-guard";
-import { Tempo } from "./settings/tempo";
+import { Pitch } from "./settings/pitch";
 import { Volume } from "./settings/volume";
 
 type Raw = {
   volume: Volume;
-  tempo: Tempo;
+  pitch: Pitch;
 };
 
 export type Settings = Tagged<Raw, "MusicSettings">;
@@ -15,7 +15,7 @@ export const Settings = {
   create(): Settings {
     return {
       volume: Volume.create(),
-      tempo: Tempo.create(),
+      pitch: Pitch.create(),
     } as Settings;
   },
 
@@ -32,14 +32,15 @@ export const Settings = {
     }
 
     const volume = Volume.parse(parsed.volume);
-    const tempo = Tempo.parse(parsed.tempo);
-    if (volume == null || tempo == null) {
+    // settings saved before the pitch rename use the "tempo" key
+    const pitch = Pitch.parse(parsed.pitch ?? parsed.tempo);
+    if (volume == null || pitch == null) {
       return undefined;
     }
 
     return {
       volume,
-      tempo,
+      pitch,
     } as Settings;
   },
 
@@ -59,19 +60,19 @@ export const Settings = {
     return Settings.withVolume(settings, settings.volume + delta);
   },
 
-  withTempo(settings: Settings, tempo: number): Settings {
-    const next = Tempo.parse(tempo);
+  withPitch(settings: Settings, pitch: number): Settings {
+    const next = Pitch.parse(pitch);
     if (next == null) {
       return settings;
     }
 
     return {
       ...settings,
-      tempo: next,
+      pitch: next,
     };
   },
 
-  changeTempo(settings: Settings, delta: number): Settings {
-    return Settings.withTempo(settings, settings.tempo + delta);
+  changePitch(settings: Settings, delta: number): Settings {
+    return Settings.withPitch(settings, settings.pitch + delta);
   },
 };

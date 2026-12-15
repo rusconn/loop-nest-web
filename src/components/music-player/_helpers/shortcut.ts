@@ -5,8 +5,8 @@ type Shortcut =
   | "seek-forward"
   | "down-volume"
   | "up-volume"
-  | "down-tempo"
-  | "up-tempo";
+  | "down-pitch"
+  | "up-pitch";
 
 type KeyAsString = `${Shift}-${Meta}-${string}`;
 type Shift = boolean;
@@ -20,8 +20,8 @@ const keyStringShortcutMap: Record<KeyAsString, Shortcut> = {
   "false-false-ArrowRight": "seek-forward",
   "false-true-ArrowDown": "down-volume",
   "false-true-ArrowUp": "up-volume",
-  "true-false-ArrowDown": "down-tempo",
-  "true-false-ArrowUp": "up-tempo",
+  "true-false-ArrowDown": "down-pitch",
+  "true-false-ArrowUp": "up-pitch",
 };
 
 export const Shortcut = {

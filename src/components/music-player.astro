@@ -2,14 +2,14 @@
 import MediaSession from "./music-player/media-session.astro";
 import PlayControl from "./music-player/play-control.astro";
 import VolumeControl from "./music-player/volume-control.astro";
-import TempoControl from "./music-player/tempo-control.astro";
+import PitchControl from "./music-player/pitch-control.astro";
 ---
 
 <music-player>
   <fieldset class="controls" disabled>
     <PlayControl class="play-control">
       <VolumeControl slot="volume" />
-      <TempoControl slot="tempo" />
+      <PitchControl slot="pitch" />
     </PlayControl>
   </fieldset>
   <MediaSession hidden aria-hidden="true" />

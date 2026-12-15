@@ -2,7 +2,7 @@ import type { MusicUploaderElement } from "../components/music-uploader";
 import type { MusicListElement } from "../components/music-list";
 import type { MusicPlayerElement } from "../components/music-player";
 import type { PlayControlElement } from "../components/music-player/play-control";
-import type { TempoControlElement } from "../components/music-player/tempo-control";
+import type { PitchControlElement } from "../components/music-player/pitch-control";
 import type { VolumeControlElement } from "../components/music-player/volume-control";
 import type { Music } from "../domain/music";
 import type { MusicHandle } from "../domain/music-handle";
@@ -48,15 +48,15 @@ export type PlayControlEventMap = {
 };
 export type PlayControlEvent<Detail = unknown> = TypedEvent<PlayControlElement, Detail>;
 
-// Tempo Control
-export type TempoControlResetDetail = {};
-export type TempoControlSeekDetail = { tempo: number };
+// Pitch Control
+export type PitchControlResetDetail = {};
+export type PitchControlSeekDetail = { pitch: number };
 
-export type TempoControlEventMap = {
-  "tempo-control:reset": CustomEvent<TempoControlResetDetail>;
-  "tempo-control:seek": CustomEvent<TempoControlSeekDetail>;
+export type PitchControlEventMap = {
+  "pitch-control:reset": CustomEvent<PitchControlResetDetail>;
+  "pitch-control:seek": CustomEvent<PitchControlSeekDetail>;
 };
-export type TempoControlEvent<Detail = unknown> = TypedEvent<TempoControlElement, Detail>;
+export type PitchControlEvent<Detail = unknown> = TypedEvent<PitchControlElement, Detail>;
 
 // Volume Control
 export type VolumeControlToggleDetail = {};
@@ -74,7 +74,7 @@ declare global {
     "music-list": MusicListElement;
     "music-player": MusicPlayerElement;
     "play-control": PlayControlElement;
-    "tempo-control": TempoControlElement;
+    "pitch-control": PitchControlElement;
     "volume-control": VolumeControlElement;
   }
 
@@ -88,8 +88,8 @@ declare global {
     "music-player:fail-loading": MusicPlayerEvent<FailLoadingDetail>;
     "play-control:toggle": PlayControlEvent<PlayControlToggleDetail>;
     "play-control:seek": PlayControlEvent<PlayControlSeekDetail>;
-    "tempo-control:reset": TempoControlEvent<TempoControlResetDetail>;
-    "tempo-control:seek": TempoControlEvent<TempoControlSeekDetail>;
+    "pitch-control:reset": PitchControlEvent<PitchControlResetDetail>;
+    "pitch-control:seek": PitchControlEvent<PitchControlSeekDetail>;
     "volume-control:toggle": VolumeControlEvent<VolumeControlToggleDetail>;
     "volume-control:seek": VolumeControlEvent<VolumeControlSeekDetail>;
   }

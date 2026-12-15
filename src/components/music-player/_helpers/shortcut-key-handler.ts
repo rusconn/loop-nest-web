@@ -5,7 +5,7 @@ export type ShortcutKeyHandlerEventMap = {
   "shortcut-key-handler:toggle-mute": CustomEvent<{}>;
   "shortcut-key-handler:seek": CustomEvent<{ delta: number }>;
   "shortcut-key-handler:change-volume": CustomEvent<{ delta: number }>;
-  "shortcut-key-handler:change-tempo": CustomEvent<{ delta: number }>;
+  "shortcut-key-handler:change-pitch": CustomEvent<{ delta: number }>;
 };
 
 export class ShortcutKeyHandler extends EventTarget {
@@ -88,11 +88,11 @@ export class ShortcutKeyHandler extends EventTarget {
       case "up-volume":
         this.#emit("shortcut-key-handler:change-volume", { delta: 0.05 });
         break;
-      case "down-tempo":
-        this.#emit("shortcut-key-handler:change-tempo", { delta: -0.01 });
+      case "down-pitch":
+        this.#emit("shortcut-key-handler:change-pitch", { delta: -0.01 });
         break;
-      case "up-tempo":
-        this.#emit("shortcut-key-handler:change-tempo", { delta: 0.01 });
+      case "up-pitch":
+        this.#emit("shortcut-key-handler:change-pitch", { delta: 0.01 });
         break;
       default:
         shortcut satisfies never;

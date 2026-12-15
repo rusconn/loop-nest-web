@@ -18,7 +18,7 @@ export type AudioPlayerEventMap = {
 export type PlaybackState = "playing" | "paused" | "interrupted";
 
 export type LoadOptions = {
-  tempo?: number;
+  pitch?: number;
   volume?: number;
   loop?: boolean | { start: number; end: number };
 };
@@ -82,7 +82,7 @@ export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
   #volume = 1;
-  #tempo = 1;
+  #pitch = 1;
   #ended = false;
   #disposed = false;
   #state: PlaybackState = "paused";
@@ -177,7 +177,7 @@ export class AudioPlayer extends EventTarget {
       return this.#position;
     }
 
-    const elapsed = (graph.context.currentTime - this.#intervalStartTime) * this.#tempo;
+    const elapsed = (graph.context.currentTime - this.#intervalStartTime) * this.#pitch;
     return this.#wrapTime(this.#position + elapsed);
   }
 
@@ -214,10 +214,10 @@ export class AudioPlayer extends EventTarget {
     return this.#volume;
   }
 
-  get tempo() {
+  get pitch() {
     if (!this.#buffer) return;
 
-    return this.#tempo;
+    return this.#pitch;
   }
 
   get muted() {
@@ -281,8 +281,8 @@ export class AudioPlayer extends EventTarget {
     return { type: "success" };
   }
 
-  setTempo(tempo: number): SettingResult {
-    const value = parseTempo(tempo);
+  setPitch(pitch: number): SettingResult {
+    const value = parsePitch(pitch);
 
     if (this.#loading) {
       return { type: "unavailable", reason: "loading" };
@@ -297,7 +297,7 @@ export class AudioPlayer extends EventTarget {
       this.#position = this.currentTime ?? 0;
       this.#intervalStartTime = graph.context.currentTime;
     }
-    this.#tempo = value;
+    this.#pitch = value;
     if (this.#_sourceNode) {
       this.#_sourceNode.playbackRate.value = value;
     }
@@ -406,7 +406,7 @@ export class AudioPlayer extends EventTarget {
 
       this.#buffer = buffer;
       this.#loop = loop;
-      this.#tempo = options.tempo;
+      this.#pitch = options.pitch;
       this.#volume = options.volume;
       graph.gain.gain.value = options.volume;
       this.#position = 0;
@@ -568,7 +568,7 @@ export class AudioPlayer extends EventTarget {
 
     const source = graph.context.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = this.#tempo;
+    source.playbackRate.value = this.#pitch;
 
     if (typeof this.#loop === "object") {
       // seeking past the loop end plays the outro to the end, then restarts
@@ -698,16 +698,16 @@ export class AudioPlayer extends EventTarget {
 type ValidatedLoop = boolean | { start: number; end: number };
 
 type ValidatedLoadOptions = {
-  tempo: number;
+  pitch: number;
   volume: number;
   loop: ValidatedLoop;
 };
 
 function parseLoadOptions(options: LoadOptions): ValidatedLoadOptions {
-  const { tempo = 1, volume = 1, loop = false } = options;
+  const { pitch = 1, volume = 1, loop = false } = options;
 
   return {
-    tempo: parseTempo(tempo),
+    pitch: parsePitch(pitch),
     volume: parseVolume(volume),
     loop: parseLoopOption(loop),
   };
@@ -720,9 +720,9 @@ function parseVolume(value: number): number {
   return value;
 }
 
-function parseTempo(value: number): number {
+function parsePitch(value: number): number {
   if (!isPositiveFiniteNumber(value)) {
-    throw new RangeError(`tempo must be a positive finite number: ${value}`);
+    throw new RangeError(`pitch must be a positive finite number: ${value}`);
   }
   return value;
 }

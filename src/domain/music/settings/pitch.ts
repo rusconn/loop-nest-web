@@ -3,20 +3,20 @@ import type { Tagged } from "type-fest";
 import { clamp } from "../../../lib/math";
 import { isFiniteNumber, type PositiveFiniteNumber } from "../../_shared/number";
 
-export type Tempo = Tagged<PositiveFiniteNumber, "MusicSettingsTempo">;
+export type Pitch = Tagged<PositiveFiniteNumber, "MusicSettingsPitch">;
 
 const MIN = 0.5;
 const MAX = 1.5;
 
-export const Tempo = {
-  create(): Tempo {
-    return 1 as Tempo;
+export const Pitch = {
+  create(): Pitch {
+    return 1 as Pitch;
   },
 
-  parse(value: unknown): Tempo | undefined {
+  parse(value: unknown): Pitch | undefined {
     if (!isFiniteNumber(value)) {
       return undefined;
     }
-    return clamp(value, MIN, MAX) as Tempo;
+    return clamp(value, MIN, MAX) as Pitch;
   },
 };

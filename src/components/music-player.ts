@@ -11,14 +11,14 @@ import { ShortcutKeyHandler } from "./music-player/_helpers/shortcut-key-handler
 import type { MediaSessionElement } from "./music-player/media-session";
 import type { PlayControlElement } from "./music-player/play-control";
 import type { VolumeControlElement } from "./music-player/volume-control";
-import type { TempoControlElement } from "./music-player/tempo-control";
+import type { PitchControlElement } from "./music-player/pitch-control";
 import { dispatchTypedEvent } from "../utils/event";
 
 export class MusicPlayerElement extends HTMLElement {
   #mediaSession!: MediaSessionElement;
   #playControl!: PlayControlElement;
   #volumeControl!: VolumeControlElement;
-  #tempoControl!: TempoControlElement;
+  #pitchControl!: PitchControlElement;
   #controlsFieldset!: HTMLFieldSetElement;
   #shortcutKey!: ShortcutKeyHandler;
 
@@ -34,7 +34,7 @@ export class MusicPlayerElement extends HTMLElement {
     this.#setupControlsFieldset();
     this.#setupPlayControl();
     this.#setupVolumeControl();
-    this.#setupTempoControl();
+    this.#setupPitchControl();
     this.#setupShortcutKey();
   }
 
@@ -95,13 +95,13 @@ export class MusicPlayerElement extends HTMLElement {
     });
   }
 
-  #setupTempoControl() {
-    this.#tempoControl = this.querySelector("tempo-control")!;
-    this.#tempoControl.addEventListener("tempo-control:reset", () => {
-      this.tempo = 1;
+  #setupPitchControl() {
+    this.#pitchControl = this.querySelector("pitch-control")!;
+    this.#pitchControl.addEventListener("pitch-control:reset", () => {
+      this.pitch = 1;
     });
-    this.#tempoControl.addEventListener("tempo-control:seek", (e) => {
-      this.tempo = e.detail.tempo;
+    this.#pitchControl.addEventListener("pitch-control:seek", (e) => {
+      this.pitch = e.detail.pitch;
     });
   }
 
@@ -119,8 +119,8 @@ export class MusicPlayerElement extends HTMLElement {
     this.#shortcutKey.addEventListener("shortcut-key-handler:change-volume", (e) => {
       this.changeVolume(e.detail.delta);
     });
-    this.#shortcutKey.addEventListener("shortcut-key-handler:change-tempo", (e) => {
-      this.changeTempo(e.detail.delta);
+    this.#shortcutKey.addEventListener("shortcut-key-handler:change-pitch", (e) => {
+      this.changePitch(e.detail.delta);
     });
     this.#shortcutKey.register();
   }
@@ -244,26 +244,26 @@ export class MusicPlayerElement extends HTMLElement {
     MusicSettingsStorage.upsert(this.#loadedMusic.id, settings);
   }
 
-  set tempo(tempo: number) {
+  set pitch(pitch: number) {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
-    const settings = Music.Settings.withTempo(this.#loadedMusic.settings, tempo);
-    this.#applyTempo(settings);
+    const settings = Music.Settings.withPitch(this.#loadedMusic.settings, pitch);
+    this.#applyPitch(settings);
   }
 
-  changeTempo(delta: number) {
+  changePitch(delta: number) {
     if (this.hasAttribute("inert") || !this.#loadedMusic) return;
-    const settings = Music.Settings.changeTempo(this.#loadedMusic.settings, delta);
-    this.#applyTempo(settings);
+    const settings = Music.Settings.changePitch(this.#loadedMusic.settings, delta);
+    this.#applyPitch(settings);
   }
 
-  #applyTempo(settings: Music["settings"]) {
+  #applyPitch(settings: Music["settings"]) {
     if (!this.#loadedMusic) return;
-    const result = this.#audioPlayer.setTempo(settings.tempo);
+    const result = this.#audioPlayer.setPitch(settings.pitch);
     if (result.type === "unavailable") {
       console.error(`audio player is unavailable: ${result.reason}`);
       return;
     }
-    this.#tempoControl.tempo = settings.tempo;
+    this.#pitchControl.pitch = settings.pitch;
     this.#loadedMusic.settings = settings;
     MusicSettingsStorage.upsert(this.#loadedMusic.id, settings);
     this.#syncMediaSessionPosition();
@@ -394,7 +394,7 @@ export class MusicPlayerElement extends HTMLElement {
     this.#playControl.duration = this.#audioPlayer.duration ?? format.duration;
     this.#playControl.time = 0;
     this.#volumeControl.volume = settings.volume;
-    this.#tempoControl.tempo = settings.tempo;
+    this.#pitchControl.pitch = settings.pitch;
     this.#controlsFieldset.disabled = false;
   }
 
@@ -403,7 +403,7 @@ export class MusicPlayerElement extends HTMLElement {
     this.#mediaSession.syncPositionState({
       duration: this.#audioPlayer.duration ?? music.metadata.format.duration,
       position: 0,
-      playbackRate: music.settings.tempo,
+      playbackRate: music.settings.pitch,
     });
   }
 
@@ -414,7 +414,7 @@ export class MusicPlayerElement extends HTMLElement {
     this.#mediaSession.syncPositionState({
       duration: this.#audioPlayer.duration ?? metadata.format.duration,
       position: this.#audioPlayer.currentTime ?? 0,
-      playbackRate: settings.tempo,
+      playbackRate: settings.pitch,
     });
   }
 

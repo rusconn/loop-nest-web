@@ -10,10 +10,10 @@ This player is primarily designed for PC game music. It addresses the issue wher
 - Looping
   - Supports Ogg loop tags (LOOPSTART, LOOPLENGTH, LOOPEND)
   - Loops the entire music file if there are no loop tags
-- Music tempo adjustment
+- Music pitch adjustment
 - Automatic saving of:
   - Volume level
-  - Playback tempo
+  - Playback pitch
 - Control music playing from OS
 
 ## Known issues
