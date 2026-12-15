@@ -2,6 +2,7 @@ import { clamp } from "./math";
 import { isFiniteNumber, isNonNegativeFiniteNumber, isPositiveFiniteNumber } from "./type-guard";
 
 const GAIN_SMOOTHING_TIME_SEC = 0.03;
+const FADE_TIME_SEC = 0.005;
 
 export type AudioPlayerEventMap = {
   /** dispatched when the playback state changes */
@@ -56,15 +57,21 @@ export type SettingResult =
   | { type: "success" } //
   | UnavailableResult;
 
-type AudioNodes = {
+type AudioGraph = {
   context: AudioContext;
-  source: AudioBufferSourceNode;
   gain: GainNode;
+  fade: GainNode;
   mute: GainNode;
 };
 
 /**
  * A generic audio player.
+ *
+ * Pause is implemented by stopping the source node, not by suspending the
+ * context: suspend()/resume() is for releasing and reacquiring hardware
+ * resources, and audio rendered before a suspend can be replayed on resume
+ * in some browsers. The context is only resumed when the browser or the OS
+ * has suspended or interrupted it.
  *
  * Error handling contract:
  * - Invalid arguments throw a RangeError, and are validated before any state checks.
@@ -75,18 +82,27 @@ export class AudioPlayer extends EventTarget {
   #loading = false;
   #muted = false;
   #volume = 1;
+  #tempo = 1;
   #ended = false;
   #disposed = false;
+  #state: PlaybackState = "paused";
 
-  // basically, use #nodes()
+  // basically, use #graph
   #_context: AudioContext | undefined;
   #_sourceNode: AudioBufferSourceNode | undefined;
   #_gainNode: GainNode | undefined;
+  #_fadeNode: GainNode | undefined;
   #_muteNode: GainNode | undefined;
 
-  #audioDuration = 0;
-  #accElapsedTime = 0;
+  #buffer: AudioBuffer | undefined;
+  #loop: ValidatedLoop = false;
+  // position in seconds while paused; while playing, the position at
+  // #intervalStartTime, from which the current position is derived
+  #position = 0;
   #intervalStartTime = 0;
+  // bumped by pause/load/dispose so a play() waiting on resume() can tell
+  // that it has been superseded
+  #transportGeneration = 0;
 
   async #init() {
     const context = new AudioContext();
@@ -94,19 +110,21 @@ export class AudioPlayer extends EventTarget {
     try {
       await context.suspend();
       const gain = new GainNode(context, { gain: 1 });
+      const fade = new GainNode(context, { gain: 0 });
       const mute = new GainNode(context, { gain: 1 });
 
       gain //
+        .connect(fade)
         .connect(mute)
         .connect(context.destination);
 
-      // set after suspend() so initialization does not dispatch "paused"
       context.onstatechange = () => {
-        this.#dispatchContextState(context.state);
+        this.#onContextStateChange(context.state);
       };
 
       this.#_context = context;
       this.#_gainNode = gain;
+      this.#_fadeNode = fade;
       this.#_muteNode = mute;
     } catch (e) {
       await context.close().catch(() => {});
@@ -114,53 +132,82 @@ export class AudioPlayer extends EventTarget {
     }
   }
 
-  get #nodes(): AudioNodes | undefined {
+  get #graph(): AudioGraph | undefined {
     const context = this.#_context;
-    const source = this.#_sourceNode;
     const gain = this.#_gainNode;
+    const fade = this.#_fadeNode;
     const mute = this.#_muteNode;
 
-    if (!context || !source || !gain || !mute) {
+    if (!context || !gain || !fade || !mute) {
       return;
     }
 
-    return { context, source, gain, mute };
+    return { context, gain, fade, mute };
+  }
+
+  #onContextStateChange(state: AudioContextState) {
+    // The context state no longer drives the playback state; it only
+    // reports interruptions by the browser or the OS, and recovery from them.
+    if (state === "running") {
+      if (this.#state === "interrupted") {
+        this.#setState("playing");
+      }
+    } else if (state === "suspended" || state === "interrupted") {
+      if (this.#state === "playing") {
+        this.#setState("interrupted");
+      }
+    }
+  }
+
+  #setState(state: PlaybackState) {
+    this.#state = state;
+    this.#dispatchPlaybackState(state);
   }
 
   get currentTime() {
-    const nodes = this.#nodes;
-    if (!nodes) return;
+    const buffer = this.#buffer;
+    const graph = this.#graph;
+    if (!buffer || !graph) return;
 
     if (this.#ended) {
-      return this.#audioDuration;
+      return buffer.duration;
     }
 
-    const currentTime = this.#accElapsedTime + this.#intervalElapsedTime(nodes);
+    if (this.#state === "paused") {
+      return this.#position;
+    }
 
-    if (nodes.source.loop && nodes.source.loopEnd > 0) {
-      if (currentTime >= nodes.source.loopEnd) {
-        const introDuration = nodes.source.loopStart;
-        const loopDuration = nodes.source.loopEnd - nodes.source.loopStart;
-        return ((currentTime - introDuration) % loopDuration) + introDuration;
+    const elapsed = (graph.context.currentTime - this.#intervalStartTime) * this.#tempo;
+    return this.#wrapTime(this.#position + elapsed);
+  }
+
+  #wrapTime(time: number) {
+    const buffer = this.#buffer;
+    if (!buffer) return time;
+
+    if (typeof this.#loop === "object") {
+      // only wrap when playback started inside the loop region;
+      // starting past the loop end plays the outro without wrapping
+      if (this.#position <= this.#loop.end && time >= this.#loop.end) {
+        const introDuration = this.#loop.start;
+        const loopDuration = this.#loop.end - this.#loop.start;
+        return ((time - introDuration) % loopDuration) + introDuration;
       }
-    } else if (nodes.source.loop) {
+    } else if (this.#loop) {
       // whole-track loop: wrap around
-      if (this.#audioDuration > 0 && currentTime >= this.#audioDuration) {
-        return currentTime % this.#audioDuration;
+      if (buffer.duration > 0 && time >= buffer.duration) {
+        return time % buffer.duration;
       }
-    } else if (currentTime >= this.#audioDuration) {
+    } else if (time >= buffer.duration) {
       // not looping: clamp at the end
-      return this.#audioDuration;
+      return buffer.duration;
     }
 
-    return currentTime;
+    return time;
   }
 
   get duration() {
-    const nodes = this.#nodes;
-    if (!nodes) return;
-
-    return this.#audioDuration;
+    return this.#buffer?.duration;
   }
 
   get volume() {
@@ -168,10 +215,9 @@ export class AudioPlayer extends EventTarget {
   }
 
   get tempo() {
-    const nodes = this.#nodes;
-    if (!nodes) return;
+    if (!this.#buffer) return;
 
-    return nodes.source.playbackRate.value;
+    return this.#tempo;
   }
 
   get muted() {
@@ -225,13 +271,13 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    const graph = this.#graph;
+    if (!graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
     this.#volume = value;
-    nodes.gain.gain.setTargetAtTime(value, nodes.context.currentTime, GAIN_SMOOTHING_TIME_SEC);
+    graph.gain.gain.setTargetAtTime(value, graph.context.currentTime, GAIN_SMOOTHING_TIME_SEC);
     return { type: "success" };
   }
 
@@ -242,13 +288,19 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    const graph = this.#graph;
+    if (!graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    this.#setTimeBase(this.currentTime ?? 0, nodes.context);
-    nodes.source.playbackRate.value = value;
+    if (this.#state !== "paused") {
+      this.#position = this.currentTime ?? 0;
+      this.#intervalStartTime = graph.context.currentTime;
+    }
+    this.#tempo = value;
+    if (this.#_sourceNode) {
+      this.#_sourceNode.playbackRate.value = value;
+    }
     return { type: "success" };
   }
 
@@ -257,30 +309,18 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    const graph = this.#graph;
+    if (!graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
     this.#muted = muted;
-    nodes.mute.gain.setTargetAtTime(
+    graph.mute.gain.setTargetAtTime(
       Number(!muted),
-      nodes.context.currentTime,
+      graph.context.currentTime,
       GAIN_SMOOTHING_TIME_SEC,
     );
     return { type: "success" };
-  }
-
-  #intervalElapsedTime({ context, source }: AudioNodes) {
-    return (
-      (context.currentTime - this.#intervalStartTime) * //
-      source.playbackRate.value
-    );
-  }
-
-  #setTimeBase(elapsed: number, context: AudioContext) {
-    this.#accElapsedTime = elapsed;
-    this.#intervalStartTime = context.currentTime;
   }
 
   #dispatchPlaybackState(state: PlaybackState) {
@@ -292,25 +332,6 @@ export class AudioPlayer extends EventTarget {
     detail: AudioPlayerEventMap[Type] extends CustomEvent<infer Detail> ? Detail : never,
   ) {
     this.dispatchEvent(new CustomEvent(type, { detail }));
-  }
-
-  #dispatchContextState(state: AudioContextState) {
-    switch (state) {
-      case "running":
-        this.#dispatchPlaybackState("playing");
-        break;
-      case "suspended":
-        this.#dispatchPlaybackState("paused");
-        break;
-      case "interrupted":
-        this.#dispatchPlaybackState("interrupted");
-        break;
-      case "closed":
-        // no corresponding PlaybackState
-        break;
-      default:
-        state satisfies never;
-    }
   }
 
   /**
@@ -339,7 +360,7 @@ export class AudioPlayer extends EventTarget {
 
     this.#loading = true;
     try {
-      if (!this.#_context || !this.#_gainNode) {
+      if (!this.#graph) {
         await this.#init();
       }
 
@@ -349,22 +370,30 @@ export class AudioPlayer extends EventTarget {
         return { type: "unavailable", reason: "invalid-state" };
       }
 
-      const context = this.#_context;
-      const gain = this.#_gainNode;
-      if (!context || !gain) {
+      const graph = this.#graph;
+      if (!graph) {
         throw new Error("bug");
       }
-      const prevVolume = this.#volume;
-      gain.gain.value = 0;
+
+      // stop the current source before decoding; if decoding fails, the
+      // previous audio stays loaded, paused at the position it stopped
+      this.#transportGeneration++;
+      const wasPlaying = this.#state !== "paused";
+      if (wasPlaying) {
+        this.#position = this.currentTime ?? 0;
+      }
+      this.#stopSourceNode(graph);
+      if (wasPlaying) {
+        this.#setState("paused");
+      }
 
       let buffer: AudioBuffer;
       let loop: ValidatedLoop;
       try {
         // may reject with DOMException
-        buffer = await context.decodeAudioData(audio);
+        buffer = await graph.context.decodeAudioData(audio);
         loop = resolveLoopForBuffer(options.loop, buffer.duration);
       } catch (e) {
-        gain.gain.value = prevVolume;
         if (e instanceof DOMException || e instanceof RangeError) {
           return { type: "failed", cause: e };
         }
@@ -375,16 +404,13 @@ export class AudioPlayer extends EventTarget {
         return { type: "unavailable", reason: "invalid-state" };
       }
 
-      this.#recreateSourceNode({
-        type: "load",
-        buffer,
-        tempo: options.tempo,
-        volume: options.volume,
-        loop,
-      });
+      this.#buffer = buffer;
+      this.#loop = loop;
+      this.#tempo = options.tempo;
+      this.#volume = options.volume;
+      graph.gain.gain.value = options.volume;
+      this.#position = 0;
       this.#ended = false;
-      this.#audioDuration = buffer.duration;
-      this.#setTimeBase(0, context);
 
       return { type: "success", duration: buffer.duration };
     } finally {
@@ -397,36 +423,46 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    const graph = this.#graph;
+    if (!graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    if (this.#ended) {
-      // an ended source cannot be restarted; recreate it from the beginning
-      await this.#seekTo(0, nodes.context);
+    if (this.#state === "playing") {
+      return { type: "success" };
     }
 
-    switch (nodes.context.state) {
-      case "running":
-        return { type: "success" };
-      case "suspended":
-        try {
-          await nodes.context.resume();
-          return { type: "success" };
-        } catch {
-          return { type: "unavailable", reason: "invalid-state" };
-        }
-      case "interrupted":
-        try {
-          await nodes.context.resume();
-          return { type: "success" };
-        } catch {
-          return { type: "unavailable", reason: "invalid-state" };
-        }
-      default:
+    if (graph.context.state !== "running") {
+      const generation = this.#transportGeneration;
+      try {
+        await graph.context.resume();
+      } catch {
         return { type: "unavailable", reason: "invalid-state" };
+      }
+      if (generation !== this.#transportGeneration || this.#disposed) {
+        // superseded by pause/load/dispose while resuming
+        return { type: "success" };
+      }
     }
+
+    if (this.#ended) {
+      // an ended source cannot be restarted; play from the beginning,
+      // unless a seek after the end already moved the position
+      if (this.#position >= this.#buffer.duration) {
+        this.#position = 0;
+      }
+      this.#ended = false;
+    }
+
+    if (this.#state === "interrupted" && this.#_sourceNode) {
+      // the source survived the interruption; the context clock was frozen
+      this.#setState("playing");
+      return { type: "success" };
+    }
+
+    this.#startSourceNode(graph, this.#position, { fadeIn: true });
+    this.#setState("playing");
+    return { type: "success" };
   }
 
   async pause(): Promise<PauseResult> {
@@ -434,20 +470,20 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    const graph = this.#graph;
+    if (!graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
-    switch (nodes.context.state) {
-      case "suspended":
-      case "interrupted":
-        return { type: "success" };
-      case "running":
-        await nodes.context.suspend();
-        return { type: "success" };
-      default:
-        return { type: "unavailable", reason: "invalid-state" };
+
+    this.#transportGeneration++;
+    if (this.#state === "paused") {
+      return { type: "success" };
     }
+
+    this.#position = this.currentTime ?? 0;
+    this.#stopSourceNode(graph);
+    this.#setState("paused");
+    return { type: "success" };
   }
 
   async togglePlaying(): Promise<TogglePlayingResult> {
@@ -455,38 +491,17 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    if (!this.#graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    if (this.#ended) {
-      // toggling an ended player means playing from the beginning
-      const result = await this.play();
-      return result.type === "success" ? { type: "success", current: "playing" } : result;
+    if (this.#state === "playing") {
+      const result = await this.pause();
+      return result.type === "success" ? { type: "success", current: "paused" } : result;
     }
 
-    switch (nodes.context.state) {
-      case "running":
-        await nodes.context.suspend();
-        return { type: "success", current: "paused" };
-      case "suspended":
-        try {
-          await nodes.context.resume();
-          return { type: "success", current: "playing" };
-        } catch {
-          return { type: "unavailable", reason: "invalid-state" };
-        }
-      case "interrupted":
-        try {
-          await nodes.context.resume();
-          return { type: "success", current: "playing" };
-        } catch {
-          return { type: "unavailable", reason: "invalid-state" };
-        }
-      default:
-        return { type: "unavailable", reason: "invalid-state" };
-    }
+    const result = await this.play();
+    return result.type === "success" ? { type: "success", current: "playing" } : result;
   }
 
   async seekTo(sec: number): Promise<SeekResult> {
@@ -498,12 +513,11 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    if (!this.#graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    return await this.#seekTo(Math.min(sec, this.#audioDuration), nodes.context);
+    return this.#seekTo(Math.min(sec, this.#buffer.duration));
   }
 
   async seekBy(delta: number): Promise<SeekResult> {
@@ -515,103 +529,114 @@ export class AudioPlayer extends EventTarget {
       return { type: "unavailable", reason: "loading" };
     }
 
-    const nodes = this.#nodes;
-    if (!nodes) {
+    if (!this.#graph || !this.#buffer) {
       return { type: "unavailable", reason: "not-ready" };
     }
 
-    const offset = clamp((this.currentTime ?? 0) + delta, 0, this.#audioDuration);
-    return await this.#seekTo(offset, nodes.context);
+    const offset = clamp((this.currentTime ?? 0) + delta, 0, this.#buffer.duration);
+    return this.#seekTo(offset);
   }
 
-  async #seekTo(offset: number, context: AudioContext): Promise<SeekResult> {
-    if (this.#ended && offset >= this.#audioDuration) {
+  #seekTo(offset: number): SeekResult {
+    const graph = this.#graph;
+    const buffer = this.#buffer;
+    if (!graph || !buffer) {
+      throw new Error("bug");
+    }
+
+    if (this.#ended && offset >= buffer.duration) {
       // already at the end; nothing to play
       return { type: "success" };
     }
 
-    const wasEnded = this.#ended;
-    this.#recreateSourceNode({ type: "seek", offset });
-    this.#setTimeBase(offset, context);
     this.#ended = false;
+    this.#position = offset;
 
-    if (wasEnded && context.state === "running") {
-      // the recreated source starts playing, but the context state does not change
-      this.#dispatchPlaybackState("playing");
+    if (this.#state !== "paused") {
+      this.#stopSourceNode(graph, { fadeOut: false });
+      this.#startSourceNode(graph, offset, { fadeIn: false });
     }
 
     return { type: "success" };
   }
 
-  #recreateSourceNode(args: RecreateSourceNodeArgs) {
-    if (!this.#_context || !this.#_gainNode) {
+  #startSourceNode(graph: AudioGraph, offset: number, options: { fadeIn: boolean }) {
+    const buffer = this.#buffer;
+    if (!buffer) {
       throw new Error("bug");
     }
 
-    const oldSource = this.#_sourceNode;
-    const newSource = this.#_context.createBufferSource();
+    const source = graph.context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = this.#tempo;
 
-    let offset;
-    switch (args.type) {
-      case "load": {
-        offset = 0;
-        const { buffer, tempo, loop } = args;
-        newSource.buffer = buffer;
-        newSource.playbackRate.value = tempo;
-        newSource.loop = Boolean(loop);
-        if (!loop) {
-          newSource.onended = () => {
-            this.#ended = true;
-            this.#dispatchPlaybackState("paused");
-            this.#emit("audio-player:ended", {});
-          };
-        }
-        if (typeof loop === "object") {
-          newSource.loopStart = loop.start;
-          newSource.loopEnd = loop.end;
-          newSource.onended = async () => {
-            await this.seekTo(0);
-            this.#emit("audio-player:looped", {});
-          };
-        }
-        break;
+    if (typeof this.#loop === "object") {
+      // seeking past the loop end plays the outro to the end, then restarts
+      source.loop = offset <= this.#loop.end;
+      source.loopStart = this.#loop.start;
+      source.loopEnd = this.#loop.end;
+      source.onended = () => {
+        if (this.#_sourceNode !== source) return;
+        this.#_sourceNode = undefined;
+        void this.seekTo(0).then(() => {
+          this.#emit("audio-player:looped", {});
+        });
+      };
+    } else {
+      source.loop = this.#loop;
+      if (!this.#loop) {
+        source.onended = () => {
+          if (this.#_sourceNode !== source) return;
+          this.#_sourceNode = undefined;
+          this.#ended = true;
+          this.#position = buffer.duration;
+          this.#setState("paused");
+          this.#emit("audio-player:ended", {});
+        };
       }
-      case "seek":
-        if (!oldSource) {
-          throw new Error("bug");
-        }
-        offset = args.offset;
-        newSource.buffer = oldSource.buffer;
-        newSource.playbackRate.value = oldSource.playbackRate.value;
-        newSource.loop =
-          oldSource.loopEnd !== 0 //
-            ? offset <= oldSource.loopEnd
-            : oldSource.loop;
-        newSource.loopStart = oldSource.loopStart;
-        newSource.loopEnd = oldSource.loopEnd;
-        newSource.onended = oldSource.onended;
-        break;
-      default:
-        args satisfies never;
     }
 
-    if (oldSource) {
-      oldSource.onended = null;
-      try {
-        oldSource.stop();
-      } catch {}
-      oldSource.disconnect();
-      oldSource.buffer = null;
+    this.#_sourceNode = source;
+    source.connect(graph.gain);
+    source.start(0, offset);
+    this.#position = offset;
+    this.#intervalStartTime = graph.context.currentTime;
+
+    const now = graph.context.currentTime;
+    graph.fade.gain.cancelScheduledValues(now);
+    if (options.fadeIn) {
+      graph.fade.gain.setValueAtTime(0, now);
+      graph.fade.gain.linearRampToValueAtTime(1, now + FADE_TIME_SEC);
+    } else {
+      graph.fade.gain.setValueAtTime(1, now);
+    }
+  }
+
+  #stopSourceNode(graph: AudioGraph, options: { fadeOut: boolean } = { fadeOut: true }) {
+    const source = this.#_sourceNode;
+    if (!source) return;
+    this.#_sourceNode = undefined;
+
+    const now = graph.context.currentTime;
+    graph.fade.gain.cancelScheduledValues(now);
+    if (options.fadeOut) {
+      graph.fade.gain.setValueAtTime(graph.fade.gain.value, now);
+      graph.fade.gain.linearRampToValueAtTime(0, now + FADE_TIME_SEC);
+    } else {
+      graph.fade.gain.setValueAtTime(0, now);
     }
 
-    if (args.type === "load") {
-      this.#volume = args.volume;
-      this.#_gainNode.gain.value = args.volume;
+    // disconnect only after the fade, so it is not cut off
+    source.onended = () => {
+      source.disconnect();
+      source.buffer = null;
+    };
+    try {
+      source.stop(now + FADE_TIME_SEC);
+    } catch {
+      source.disconnect();
+      source.buffer = null;
     }
-
-    this.#_sourceNode = newSource;
-    this.#_sourceNode.connect(this.#_gainNode);
-    this.#_sourceNode.start(0, offset);
   }
 
   toggleMute(): ToggleMuteResult {
@@ -630,6 +655,7 @@ export class AudioPlayer extends EventTarget {
    */
   dispose(): void {
     this.#disposed = true;
+    this.#transportGeneration++;
 
     if (this.#_sourceNode) {
       this.#_sourceNode.onended = null;
@@ -643,6 +669,11 @@ export class AudioPlayer extends EventTarget {
     if (this.#_gainNode) {
       this.#_gainNode.disconnect();
       this.#_gainNode = undefined;
+    }
+
+    if (this.#_fadeNode) {
+      this.#_fadeNode.disconnect();
+      this.#_fadeNode = undefined;
     }
 
     if (this.#_muteNode) {
@@ -670,20 +701,6 @@ type ValidatedLoadOptions = {
   tempo: number;
   volume: number;
   loop: ValidatedLoop;
-};
-
-type RecreateSourceNodeArgs =
-  | RecreateSourceNodeForLoadArgs //
-  | RecreateSourceNodeForSeekArgs;
-
-type RecreateSourceNodeForLoadArgs = ValidatedLoadOptions & {
-  type: "load";
-  buffer: AudioBuffer;
-};
-
-type RecreateSourceNodeForSeekArgs = {
-  type: "seek";
-  offset: number;
 };
 
 function parseLoadOptions(options: LoadOptions): ValidatedLoadOptions {
