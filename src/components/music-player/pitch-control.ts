@@ -17,13 +17,13 @@ export class PitchControlElement extends HTMLElement {
 
     this.#pitchBar.addEventListener("input", (e) => {
       const input = e.currentTarget as HTMLInputElement;
-      const value = Number(input.value);
+      const value = Number(input.value) / 100;
       dispatchTypedEvent(this, "pitch-control:seek", { pitch: value });
     });
   }
 
   set pitch(pitch: number) {
-    const pitchValue = pitch.toFixed(2);
+    const pitchValue = Math.round(pitch * 100).toString();
     this.#pitchBar.value = pitchValue;
     this.#popupPitchText.textContent = pitchValue;
   }
