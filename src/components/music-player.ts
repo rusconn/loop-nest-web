@@ -6,6 +6,7 @@ import {
   type LoadResult,
   type PlaybackState,
 } from "../lib/audio-player";
+import { MusicLoudnessStorage } from "../storage/music/loudness";
 import { MusicSettingsStorage } from "../storage/music/settings";
 import { ShortcutKeyHandler } from "./music-player/_helpers/shortcut-key-handler";
 import type { MediaSessionElement } from "./music-player/media-session";
@@ -23,6 +24,9 @@ export class MusicPlayerElement extends HTMLElement {
   #shortcutKey!: ShortcutKeyHandler;
 
   #audioPlayer!: AudioPlayer;
+  // the loaded track's loudness normalization gain, multiplied
+  // into every volume applied to the player
+  #normalizationGain = 1;
   #loadedMusic: Music | undefined;
   #updateDisplayRequestId = 0;
   #framesUntilUpdate = 0;
@@ -169,6 +173,8 @@ export class MusicPlayerElement extends HTMLElement {
 
     const { loopInfo } = metadata;
     const settings = this.#resolveSettings(id);
+    const cachedLoudness = MusicLoudnessStorage.get(id);
+    this.#normalizationGain = cachedLoudness ? Music.Loudness.normalizationGain(cachedLoudness) : 1;
 
     console.log(loopInfo ?? "none");
 
@@ -176,7 +182,7 @@ export class MusicPlayerElement extends HTMLElement {
     try {
       result = await this.#audioPlayer.load(buffer, {
         pitch: settings.pitch,
-        volume: Music.Settings.volumeGain(settings),
+        volume: Music.Settings.volumeGain(settings) * this.#normalizationGain,
         loop: loopInfo ?? true,
       });
     } catch (cause) {
@@ -191,6 +197,9 @@ export class MusicPlayerElement extends HTMLElement {
 
     switch (result.type) {
       case "success": {
+        if (!cachedLoudness) {
+          this.#measureLoudness(id, loopInfo, settings);
+        }
         const music = Music.create(id, metadata, settings);
         this.#loadToUI(music);
         this.#loadToMediaSession(music);
@@ -210,6 +219,29 @@ export class MusicPlayerElement extends HTMLElement {
       default:
         result satisfies never;
     }
+  }
+
+  // Measure the just-decoded track's loudness, cache it, and
+  // apply the normalization gain before playback starts. A
+  // track that cannot be measured (silence, too short) plays
+  // at unity gain and is not cached.
+  #measureLoudness(
+    id: Music["id"],
+    loopInfo: Music["metadata"]["loopInfo"],
+    settings: Music["settings"],
+  ) {
+    const buffer = this.#audioPlayer.buffer;
+    if (!buffer) return;
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) =>
+      buffer.getChannelData(channel),
+    );
+    const loudness = Music.Loudness.measure(channels, buffer.sampleRate, loopInfo);
+    if (!loudness) return;
+    MusicLoudnessStorage.set(id, loudness);
+    this.#normalizationGain = Music.Loudness.normalizationGain(loudness);
+    this.#audioPlayer.setVolume(Music.Settings.volumeGain(settings) * this.#normalizationGain, {
+      immediate: true,
+    });
   }
 
   #resolveSettings(id: Music["id"]): Music["settings"] {
@@ -235,7 +267,9 @@ export class MusicPlayerElement extends HTMLElement {
 
   #applyVolume(settings: Music["settings"]) {
     if (!this.#loadedMusic) return;
-    const result = this.#audioPlayer.setVolume(Music.Settings.volumeGain(settings));
+    const result = this.#audioPlayer.setVolume(
+      Music.Settings.volumeGain(settings) * this.#normalizationGain,
+    );
     if (result.type === "unavailable") {
       console.error(`audio player is unavailable: ${result.reason}`);
       return;

@@ -1,6 +1,7 @@
 import type { Tagged } from "type-fest";
 
 import { Id } from "./music/id";
+import { Loudness } from "./music/loudness";
 import { Metadata } from "./music/metadata";
 import { Settings } from "./music/settings";
 
@@ -18,6 +19,7 @@ export const Music = {
   },
 
   Id,
+  Loudness,
   Metadata,
   Settings,
 };

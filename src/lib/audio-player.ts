@@ -210,6 +210,11 @@ export class AudioPlayer extends EventTarget {
     return this.#buffer?.duration;
   }
 
+  /** The decoded audio, for loudness measurement by the caller. */
+  get buffer() {
+    return this.#buffer;
+  }
+
   get volume() {
     return this.#volume;
   }
@@ -264,7 +269,7 @@ export class AudioPlayer extends EventTarget {
     super.removeEventListener(type, listener, options);
   }
 
-  setVolume(volume: number): SettingResult {
+  setVolume(volume: number, options?: { immediate?: boolean }): SettingResult {
     const value = parseVolume(volume);
 
     if (this.#loading) {
@@ -277,7 +282,15 @@ export class AudioPlayer extends EventTarget {
     }
 
     this.#volume = value;
-    graph.gain.gain.setTargetAtTime(value, graph.context.currentTime, GAIN_SMOOTHING_TIME_SEC);
+    if (options?.immediate) {
+      // Before playback starts there is nothing to smooth over;
+      // a ramp from the previous gain would let the opening
+      // sound at the wrong level.
+      graph.gain.gain.cancelScheduledValues(graph.context.currentTime);
+      graph.gain.gain.value = value;
+    } else {
+      graph.gain.gain.setTargetAtTime(value, graph.context.currentTime, GAIN_SMOOTHING_TIME_SEC);
+    }
     return { type: "success" };
   }
 
