@@ -5,8 +5,10 @@ import { isFiniteNumber, type NonNegativeFiniteNumber } from "../../_shared/numb
 
 export type Volume = Tagged<NonNegativeFiniteNumber, "MusicSettingsVolume">;
 
-const MIN = 0;
-const MAX = 1;
+// 0.5-1.5 with default 1, matching the native version's
+// 50-150; silence is the mute's job
+const MIN = 0.5;
+const MAX = 1.5;
 
 export const Volume = {
   create(): Volume {
