@@ -175,7 +175,8 @@ export class MusicPlayerElement extends HTMLElement {
     let result: LoadResult;
     try {
       result = await this.#audioPlayer.load(buffer, {
-        ...settings,
+        pitch: settings.pitch,
+        volume: Music.Settings.volumeGain(settings),
         loop: loopInfo ?? true,
       });
     } catch (cause) {
@@ -234,7 +235,7 @@ export class MusicPlayerElement extends HTMLElement {
 
   #applyVolume(settings: Music["settings"]) {
     if (!this.#loadedMusic) return;
-    const result = this.#audioPlayer.setVolume(settings.volume);
+    const result = this.#audioPlayer.setVolume(Music.Settings.volumeGain(settings));
     if (result.type === "unavailable") {
       console.error(`audio player is unavailable: ${result.reason}`);
       return;

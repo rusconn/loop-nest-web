@@ -56,6 +56,14 @@ export const Settings = {
     };
   },
 
+  // The output gain for the volume: the square of the linear
+  // value, matching the native version. Perceived loudness is
+  // logarithmic, so a linear gain leaves the top of the range
+  // feeling unresponsive.
+  volumeGain(settings: Settings): number {
+    return settings.volume * settings.volume;
+  },
+
   changeVolume(settings: Settings, delta: number): Settings {
     return Settings.withVolume(settings, settings.volume + delta);
   },
