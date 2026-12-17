@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "arrowParens": "always",
+  "sortPackageJson": false,
+  "associations": [
+    {
+      "files": ["**/.vscode/*.json", "**/.zed/*.json", "tsconfig.json"],
+      "language": "jsonc",
+    },
+  ],
+  "ignorePatterns": ["pnpm-lock.yaml"],
+}

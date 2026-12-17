@@ -1,27 +1,34 @@
 {
   "format_on_save": "on",
-  "formatter": "prettier",
+  "prettier": {
+    "allowed": false,
+  },
+  "formatter": {
+    "language_server": {
+      "name": "oxfmt",
+    },
+  },
   "languages": {
     "Astro": {
-      "language_servers": ["astro-language-server"],
+      "language_servers": ["astro-language-server", "oxfmt"],
     },
     "TypeScript": {
-      "language_servers": ["typescript-ls"],
+      "language_servers": ["typescript-ls", "oxfmt"],
     },
     "JavaScript": {
-      "language_servers": ["typescript-ls"],
+      "language_servers": ["typescript-ls", "oxfmt"],
     },
     "JSON": {
-      "language_servers": ["json-language-server"],
+      "language_servers": ["json-language-server", "oxfmt"],
     },
     "JSONC": {
-      "language_servers": ["json-language-server"],
+      "language_servers": ["json-language-server", "oxfmt"],
     },
     "YAML": {
-      "language_servers": ["yaml-language-server"],
+      "language_servers": ["yaml-language-server", "oxfmt"],
     },
     "Markdown": {
-      "language_servers": [],
+      "language_servers": ["oxfmt"],
     },
   },
 }
